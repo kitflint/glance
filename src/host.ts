@@ -267,13 +267,13 @@ export async function startHost(root: string, options?: {
         }
         if (method === 'overview' && (!('error' in current) || current.error.code === 'RECOVERY_REQUIRED')) {
           reply(res, 200, { ok: true, configured: config !== null,
-            boardState: 'error' in current ? 'RECOVERY_ONLY' : 'UNINITIALIZED', credentialState: 'unchecked' });
+            boardState: 'error' in current ? 'RECOVERY_ONLY' : 'UNINITIALIZED', credentialState: 'unchecked', credentialNote: null });
         } else if ('error' in current) sendBoard(res, current);
         else refuse(res, 409, 'NOT_INITIALIZED', 'Initialize a board first.');
         return;
       }
       if (!github && method === 'overview') {
-        reply(res, 200, { ok: true, ...githubOverview(current, config), credentialState: 'unchecked', operation: null });
+        reply(res, 200, { ok: true, ...githubOverview(current, config), credentialState: 'unchecked', credentialNote: null, operation: null });
         return;
       }
       if (!github) {

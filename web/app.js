@@ -2129,6 +2129,7 @@ function renderGithub() {
     if (view.selection === 'disconnected' && (!operation || githubFinished.has(operation.state))) content.push(node('p', '', 'Disconnected locally. Cached observations are still available.'));
     if (view.selection === 'selected') content.push(node('p', '', view.credentialState === 'active-for-this-process'
       ? 'Credential verified in this session.' : 'Saved repository. Verify the credential with an explicit refresh or sign in again.'));
+    if (view.credentialNote) content.push(node('p', 'muted', view.credentialNote));
     if (view.configured && (!operation || githubFinished.has(operation.state))) {
       // F4: once the credential is verified, drop the setup guidance and demote Sign in again.
       const verified = view.selection === 'selected' && view.credentialState === 'active-for-this-process';

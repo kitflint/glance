@@ -18,7 +18,8 @@ type Reply = { status: number; headers: Record<string, string | string[] | undef
 type Request = { url: URL; method: 'GET' | 'POST' | 'PATCH'; headers: Record<string, string>; body?: string; cap: number;
   signal: AbortSignal; observedStatus?: (status: number) => void };
 type Owner = { close(): Promise<void> };
-type Vault = { read(): Promise<Buffer | null>; write(value: Buffer): Promise<void>; remove(): Promise<void> };
+/** `lostOnRestart`: the Linux kernel keyutils store, used only when Secret Service is unavailable (GML-10, note F). */
+type Vault = { read(): Promise<Buffer | null>; write(value: Buffer): Promise<void>; remove(): Promise<void>; lostOnRestart?: boolean };
 type Target = { boardId: string; generation: string; rootBinding: string };
 export type GithubDependencies = {
   request?: (input: Request) => Promise<Reply>;
@@ -26,6 +27,8 @@ export type GithubDependencies = {
   acquire?: (target: Target) => Promise<Owner>;
   now?: () => number;
   wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Milliseconds before a vault call ends as CREDENTIAL_UNAVAILABLE. Default: 20 s on Linux, none elsewhere. */
+  vaultDeadline?: number;
 };
 const service = 'KitFlint.Glance.GitHub.v1';
 const api = 'https://api.github.com';
@@ -43,9 +46,12 @@ const ownerPattern = /^[A-Za-z0-9-]{1,100}$/;
 const repoPattern = /^[A-Za-z0-9_.-]{1,100}$/;
 const hashPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 const apiVersion = '2026-03-10';
+const linuxVaultDeadline = 20_000;
+export const keyringLockedMessage = 'Unlock your keyring, then try again.';
+export const sessionOnlyCredentialNote = 'No system keyring is available, so GitHub sign-in is kept only until this computer restarts. Sign in again after a restart.';
 const messages: Record<GithubCode, string> = {
   CONFIG_REQUIRED: 'GitHub connection is not configured in this build.',
-  PLATFORM_UNSUPPORTED: 'Protected GitHub credentials require Windows x64.',
+  PLATFORM_UNSUPPORTED: 'Protected GitHub credentials require Windows x64 or Linux x64.',
   CONNECTION_BUSY: 'Another operation owns this GitHub connection.',
   CONNECTION_REQUIRED: 'Sign in and select the repository to continue.',
   AUTH_DENIED: 'GitHub sign-in was denied.',
@@ -71,8 +77,8 @@ const messages: Record<GithubCode, string> = {
 class GithubError extends Error {
   readonly code: GithubCode;
   readonly nextAllowedAt?: string;
-  constructor(code: GithubCode, nextAllowedAt?: string) {
-    super(messages[code]);
+  constructor(code: GithubCode, nextAllowedAt?: string, message = messages[code]) {
+    super(message);
     this.code = code;
     this.nextAllowedAt = nextAllowedAt;
   }
@@ -82,6 +88,7 @@ class BoardRefusal extends Error {
   constructor(failure: Failure) { super(failure.error.message); this.failure = failure; }
 }
 function refuse(code: GithubCode): never { throw new GithubError(code); }
+function keyringTimedOut(error: unknown): boolean { return error instanceof GithubError && error.message === keyringLockedMessage; }
 function malformed(): never { throw new BoardRefusal({ error: { code: 'INVALID_INPUT', message: 'Invalid GitHub request.' } }); }
 function plain(value: unknown, error: () => never = () => refuse('RESPONSE_INVALID')): RecordInput {
   if (value === null || typeof value !== 'object' || Array.isArray(value) ||
@@ -172,7 +179,14 @@ function sameTarget(current: Initialized, prior: Initialized): boolean {
   return current.snapshot.boardId === prior.snapshot.boardId && current.snapshot.generation === prior.snapshot.generation;
 }
 function nativePlatform(): void {
-  if (process.platform !== 'win32' || process.arch !== 'x64') refuse('PLATFORM_UNSUPPORTED');
+  // v0.2.0: Windows x64 and Linux x64. macOS stays refused while it is on hold.
+  if (process.arch !== 'x64' || (process.platform !== 'win32' && process.platform !== 'linux')) refuse('PLATFORM_UNSUPPORTED');
+}
+type LinuxStore = 'secret-service' | 'keyutils';
+/** GML-10: Secret Service first; the kernel keyutils store only on purpose when Secret Service cannot be opened. Never a file. */
+export function openLinuxEntry<T>(open: (store: LinuxStore) => T): { entry: T; lostOnRestart: boolean } {
+  try { return { entry: open('secret-service'), lostOnRestart: false }; }
+  catch { return { entry: open('keyutils'), lostOnRestart: true }; }
 }
 function targetName(target: Target): string {
   if (!boardPattern.test(target.boardId) || !uuidPattern.test(target.generation)) refuse('CREDENTIAL_MISMATCH');
@@ -184,12 +198,15 @@ async function nativeVault(target: Target): Promise<Vault> {
   try {
     const packageName = '@napi-rs/keyring';
     const { AsyncEntry } = await import(packageName) as {
-      AsyncEntry: new (service: string, user: string) => {
+      AsyncEntry: new (service: string, user: string, options?: { linux: { store: LinuxStore } }) => {
         getSecret(): Promise<number[] | null>; setSecret(value: Buffer): Promise<void>; deleteCredential(): Promise<boolean>;
       };
     };
-    const entry = new AsyncEntry(service, username);
+    const { entry, lostOnRestart } = process.platform === 'linux'
+      ? openLinuxEntry((store) => new AsyncEntry(service, username, { linux: { store } }))
+      : { entry: new AsyncEntry(service, username), lostOnRestart: false };
     return {
+      lostOnRestart,
       async read() {
         const bytes = await entry.getSecret();
         if (bytes === null) return null;
@@ -331,7 +348,7 @@ type Work = {
   device: { userCode: string; verificationUri: string; expiresAt: string } | null;
   installations: Installation[]; repositories: Repo[]; discovery: Page | null;
   installationPages: Map<string, number>; capabilities: Capabilities | null; preview: Preview | null;
-  code: GithubCode | null; boardFailure?: Failure['error']; nextAllowedAt?: string;
+  code: GithubCode | null; detail?: { code: GithubCode; message: string }; boardFailure?: Failure['error']; nextAllowedAt?: string;
   cleanup: 'pending' | 'complete' | 'unknown' | null; localDisconnected: boolean;
   expires: number; authUntil: number; owner?: Owner; pair?: TokenPair; userId?: string; task?: Promise<void>;
   monitor?: ReturnType<typeof setInterval>; cleanupEpochs?: Set<string>; selectionWriteEpoch?: string;
@@ -496,7 +513,8 @@ function operationStatus(work: Work) {
     : work.publication;
   return {
     operationId: work.id, state: work.owner && ['succeeded', 'failed', 'cancelled'].includes(work.state) ? 'stopping' : work.state,
-    code: work.boardFailure?.code ?? work.code, message: work.boardFailure?.message ?? (work.code ? messages[work.code] : null),
+    code: work.boardFailure?.code ?? work.code,
+    message: work.boardFailure?.message ?? (work.code ? (work.detail?.code === work.code ? work.detail.message : messages[work.code]) : null),
     device: work.device, installations: work.discovery?.kind === 'installations' ? work.installations : null,
     repositories: work.discovery?.kind === 'repositories' ? work.repositories : null,
     discovery: work.discovery, capabilities: work.capabilities, preview: work.preview,
@@ -557,6 +575,9 @@ class GithubConnection {
   #current: Work | undefined;
   #credentialState: 'unchecked' | 'active-for-this-process' | 'reconnect-required' = 'unchecked';
   #credentialEpoch: string | null = null;
+  #credentialNote: string | null = null;
+  /** Native vault calls that outlived their deadline; the owner lock is held until they settle (note D). */
+  readonly #lateVaultCalls = new Set<Promise<void>>();
   #closed = false;
   #closure: Promise<void> | undefined;
 
@@ -566,17 +587,41 @@ class GithubConnection {
     this.#rootBinding = createHash('sha256').update(bindingKey(root)).digest('hex');
     this.#request = dependencies.request ?? httpsRequest;
     const vaultFactory = dependencies.vault ?? nativeVault;
+    const deadline = dependencies.vaultDeadline ?? (process.platform === 'linux' ? linuxVaultDeadline : undefined);
     this.#vault = async (target) => {
       const safe = async <T>(action: () => Promise<T>): Promise<T> => {
         try { return await action(); }
         catch (error) { throw error instanceof GithubError ? error : new GithubError('CREDENTIAL_UNAVAILABLE'); }
       };
       const vault = await safe(() => vaultFactory(target));
-      return { read: () => safe(() => vault.read()), write: (bytes) => safe(() => vault.write(bytes)), remove: () => safe(() => vault.remove()) };
+      this.#credentialNote = vault.lostOnRestart ? sessionOnlyCredentialNote : null;
+      const call = <T>(action: () => Promise<T>) => safe(() => this.#bounded(action, deadline));
+      return { read: () => call(() => vault.read()), write: (bytes) => call(() => vault.write(bytes)), remove: () => call(() => vault.remove()) };
     };
-    this.#acquire = dependencies.acquire ?? acquireGithubOwner;
+    const acquire = dependencies.acquire ?? acquireGithubOwner;
+    this.#acquire = async (target) => {
+      const owner = await acquire(target);
+      return { close: async () => { await this.#lateVaultSettled(); await owner.close(); } };
+    };
     this.#now = dependencies.now ?? Date.now;
     this.#wait = dependencies.wait ?? ((ms, signal) => delay(ms, undefined, { signal }));
+  }
+  /** GML-10 Linux deadline. The native call is not aborted: it keeps running, and the lock waits for it (note D). */
+  #bounded<T>(action: () => Promise<T>, limit: number | undefined): Promise<T> {
+    if (limit === undefined) return action();
+    const pending = (async () => action())();
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const late = pending.then(() => {}, () => {});
+        this.#lateVaultCalls.add(late);
+        void late.then(() => this.#lateVaultCalls.delete(late));
+        reject(new GithubError('CREDENTIAL_UNAVAILABLE', undefined, keyringLockedMessage));
+      }, limit);
+      pending.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+    });
+  }
+  async #lateVaultSettled(): Promise<void> {
+    while (this.#lateVaultCalls.size) await Promise.all([...this.#lateVaultCalls]);
   }
   #time(): string { return new Date(this.#now()).toISOString(); }
   #budget(): Budget { return { requests: 0, pages: 0, bytes: 0, until: this.#now() + minutes }; }
@@ -648,6 +693,7 @@ class GithubConnection {
     if (!stopped && error instanceof BoardRefusal) work.boardFailure = error.failure.error;
     const failure = error instanceof GithubError ? error : new GithubError(stopped ? 'OPERATION_CANCELLED' : 'NETWORK_FAILED');
     work.code = work.boardFailure ? null : failure.code;
+    work.detail = failure.message !== messages[failure.code] ? { code: failure.code, message: failure.message } : undefined;
     work.nextAllowedAt = failure.nextAllowedAt;
     work.state = stopped ? 'cancelled' : 'failed';
     work.expires = this.#now() + previewLifetime;
@@ -900,6 +946,7 @@ class GithubConnection {
     const visible = operation && operation.session === session && (!this.#terminal(operation) || this.#now() < operation.expires);
     return {
       ...githubOverview(current, this.#config),
+      credentialNote: this.#credentialNote,
       credentialState: this.#credentialState === 'active-for-this-process' && this.#credentialEpoch !== epoch(current)
         ? 'reconnect-required' : this.#credentialState,
       operation: visible ? operationStatus(operation) : null,
@@ -1059,7 +1106,7 @@ class GithubConnection {
         await vault.write(encodeCredential({ ...entry, state: 'active' }));
         this.#guard(work);
       } catch (error) {
-        if (error instanceof BoardRefusal || work.controller.signal.aborted) throw error;
+        if (error instanceof BoardRefusal || work.controller.signal.aborted || keyringTimedOut(error)) throw error;
         refuse('CREDENTIAL_ROTATION_UNCERTAIN');
       }
       this.#credentialState = 'active-for-this-process';
@@ -1093,8 +1140,9 @@ class GithubConnection {
         this.#guard(work);
         await vault.write(encodeCredential(entry));
         this.#guard(work);
-      } catch {
+      } catch (error) {
         if (work.controller.signal.aborted) throw work.controller.signal.reason;
+        if (keyringTimedOut(error)) throw error;
         refuse('CREDENTIAL_ROTATION_UNCERTAIN');
       }
     }
