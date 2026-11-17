@@ -2,7 +2,7 @@
 import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import {
-  boardPath as path, chainMessage, isWindows, messages, posixChainView, rootParts, sameCanonicalFor, startSupported,
+  boardFileMessage, boardFileRule, boardPath as path, chainMessage, isWindows, messages, posixChainView, rootParts, sameCanonicalFor, startSupported,
   validRootSyntax, verifyPosixChain,
 } from './platform.ts';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,9 +24,12 @@ export type StoreAccess = 'read-write' | 'read-only';
 
 export class StoreError extends Error {
   readonly code: StoreCode;
-  constructor(code: StoreCode, message: string) {
+  /** True when the message tells the user how to fix it (GML-12 board file modes); the board keeps the text. */
+  readonly userFix: boolean;
+  constructor(code: StoreCode, message: string, userFix = false) {
     super(message);
     this.code = code;
+    this.userFix = userFix;
   }
 }
 
@@ -129,12 +132,18 @@ export class SqliteStore {
   #files(): Map<(typeof fileNames)[number], BigIntStats> {
     const root = this.#verifyRoot();
     const found = new Map<(typeof fileNames)[number], BigIntStats>();
+    const view = isWindows ? undefined : posixChainView();
     for (const name of fileNames) {
       const file = path.join(root, name);
       const stat = lstatIfPresent(file);
       if (!stat) continue;
       if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1n) {
         throw new StoreError('RECOVERY_REQUIRED', 'A board file is redirected or has an unsupported identity.');
+      }
+      if (view) {
+        // GML-12 (design 3.6): owned by the user, never others-writable, group-writable only for a private group.
+        const refused = boardFileRule({ uid: Number(stat.uid), gid: Number(stat.gid), mode: Number(stat.mode) }, view);
+        if (refused) throw new StoreError('RECOVERY_REQUIRED', boardFileMessage(refused, file), true);
       }
       try {
         if (!canonicalEquals(file)) {
@@ -318,7 +327,8 @@ export class SqliteStore {
     const file = path.join(this.#root!, mainFile);
     let created = false;
     try {
-      const fd = openSync(file, 'wx');
+      // GML-12: readable only by the user; SQLite gives its rollback journal the same mode.
+      const fd = openSync(file, 'wx', 0o600);
       created = true;
       closeSync(fd);
       const main = this.#existingFiles();

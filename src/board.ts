@@ -1878,6 +1878,7 @@ class Board {
   #state: 'open' | 'recovery' | 'closed' = 'open';
   #hold: 'none' | 'unknown' | 'terminal' = 'none';
   #recovery: Recovery = { available: false };
+  #recoveryMessage = 'The board requires recovery.';
 
   constructor(root: string, access: StoreAccess = 'read-write') {
     this.#store = new SqliteStore(root, access);
@@ -1894,7 +1895,7 @@ class Board {
     if (this.#state === 'closed') return failure('CLOSED', 'This board is closed.');
     if (this.#hold === 'terminal' || (this.#hold === 'unknown' && !allowFreshRead)) return this.#held();
     if (this.#state === 'recovery') return {
-      ...failure('RECOVERY_REQUIRED', 'The board requires recovery.'), recoveryAvailable: this.#recovery.available,
+      ...failure('RECOVERY_REQUIRED', this.#recoveryMessage), recoveryAvailable: this.#recovery.available,
     };
     return undefined;
   }
@@ -1914,22 +1915,24 @@ class Board {
     }
   }
 
-  #recover(predecessor?: Snapshot): Failure {
+  #recover(predecessor?: Snapshot, error?: unknown): Failure {
     // Serialize while the detection transaction still owns the captured snapshot.
     const backup: Recovery = predecessor && !this.#readOnly ? createRecovery(predecessor) : { available: false };
-    return this.#abort() ?? this.#holdForRecovery(backup);
+    return this.#abort() ?? this.#holdForRecovery(backup, error);
   }
 
-  #holdForRecovery(backup: Recovery = { available: false }): Failure {
+  /** GML-12: a refusal the user can fix themselves (a board file mode) keeps its exact text and chmod hint. */
+  #holdForRecovery(backup: Recovery = { available: false }, error?: unknown): Failure {
     try {
       this.#store.close();
     } catch {
       return this.#terminal();
     }
     this.#recovery = Object.freeze(backup);
+    this.#recoveryMessage = error instanceof StoreError && error.userFix ? error.message : 'The board requires recovery.';
     this.#state = 'recovery';
     this.#hold = 'none';
-    return { ...failure('RECOVERY_REQUIRED', 'The board requires recovery.'), recoveryAvailable: backup.available };
+    return { ...failure('RECOVERY_REQUIRED', this.#recoveryMessage), recoveryAvailable: backup.available };
   }
 
   #refuseRead(error: unknown): Failure {
@@ -1946,7 +1949,7 @@ class Board {
     }
     const result = mapFailure(error);
     if (result.error.code === 'IO_OUTCOME_UNKNOWN') return this.#terminal();
-    if (result.error.code === 'RECOVERY_REQUIRED') return this.#holdForRecovery();
+    if (result.error.code === 'RECOVERY_REQUIRED') return this.#holdForRecovery(undefined, error);
     if (result.error.code === 'UNSUPPORTED_VERSION') {
       const held = this.#holdForRecovery();
       return held.error.code === 'RECOVERY_REQUIRED' ? result : held;
@@ -1963,7 +1966,7 @@ class Board {
 
   #refuse(error: unknown): Failure {
     const result = mapFailure(error);
-    if (result.error.code === 'RECOVERY_REQUIRED') return this.#recover();
+    if (result.error.code === 'RECOVERY_REQUIRED') return this.#recover(undefined, error);
     const uncertain = this.#abort();
     if (uncertain) return uncertain;
     if (error instanceof StoreError && error.code === 'UNSUPPORTED_VERSION') {

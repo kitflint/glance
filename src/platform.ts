@@ -210,6 +210,23 @@ export function chainMessage(failure: ChainFailure, at: string, mac = process.pl
   }
 }
 
+export type BoardFileFailure = 'not-owned' | 'shared';
+/**
+ * GML-12 (design 3.6): an existing board file must be owned by the user, never writable by others, and
+ * group-writable only for the user's own private group (the same rule as the root in 3.2 step 4).
+ */
+export function boardFileRule(info: Pick<NodeInfo, 'uid' | 'gid' | 'mode'>, view: Pick<ChainView, 'uid' | 'privateGroup'>):
+  BoardFileFailure | undefined {
+  if (info.uid !== view.uid) return 'not-owned';
+  if ((info.mode & otherWrite) !== 0) return 'shared';
+  if ((info.mode & groupWrite) !== 0 && !view.privateGroup(info.gid)) return 'shared';
+  return undefined;
+}
+export function boardFileMessage(failure: BoardFileFailure, file: string): string {
+  return failure === 'not-owned' ? 'A board file belongs to another user.'
+    : "Other users can change a board file. Fix it with: chmod g-w,o-w '" + file + "'";
+}
+
 /**
  * True only when gid is the user's own private group on Linux: it is the user's primary group, /etc/group names it
  * after the user with no other members, and no other local account uses it as primary group. macOS uses the
