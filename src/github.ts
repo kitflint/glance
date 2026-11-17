@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { userInfo } from 'node:os';
 import { normalize } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { bindingKey } from './platform.ts';
+import { acquirePosixLock, bindingKey, isWindows, lockDirectoryFor, posixOwnerHome } from './platform.ts';
 import { githubPendingFields, hasGithub, publicationDestination, publicationFields, publicationRefusal, publicationRetirable,
   publicationState, publicationTarget, publicationValues, samePublicationIssue } from './board.ts';
 import type { Changed, Failure, GithubCode, GithubCollection, GithubFact, GithubIssueValues, GithubKind,
@@ -210,12 +210,20 @@ export async function acquireGithubOwner(target: Target): Promise<Owner> {
   nativePlatform();
   targetName(target);
   let home: string;
-  try {
-    home = normalize(userInfo().homedir).replace(/[\\/]+$/, '').toLowerCase();
-    if (!/^[a-z]:\\/.test(home)) refuse('PLATFORM_UNSUPPORTED');
-  } catch { return refuse('PLATFORM_UNSUPPORTED'); }
+  if (isWindows) {
+    try {
+      home = normalize(userInfo().homedir).replace(/[\\/]+$/, '').toLowerCase();
+      if (!/^[a-z]:\\/.test(home)) refuse('PLATFORM_UNSUPPORTED');
+    } catch { return refuse('PLATFORM_UNSUPPORTED'); }
+  } else {
+    let posixHome: string | undefined;
+    try { posixHome = posixOwnerHome(userInfo().homedir); } catch { posixHome = undefined; }
+    if (posixHome === undefined) return refuse('PLATFORM_UNSUPPORTED');
+    home = posixHome;
+  }
   const suffix = createHash('sha256').update([home, service, target.boardId, target.generation]
     .map((part) => Buffer.byteLength(part) + ':' + part).join('')).digest('hex');
+  if (!isWindows) return posixOwner(home, suffix);
   const sockets = new Set<Promise<void>>();
   const pipe = createServer((socket) => {
     const closed = new Promise<void>((resolve) => socket.once('close', resolve));
@@ -236,6 +244,16 @@ export async function acquireGithubOwner(target: Target): Promise<Owner> {
   return { async close() {
     await new Promise<void>((resolve, reject) => pipe.close((error) => error ? reject(new GithubError('CLEANUP_UNKNOWN')) : resolve()));
     await Promise.all(sockets);
+  } };
+}
+
+/** macOS and Linux owner lock (GML-06 design 3.4): SQLite exclusive lock in a private per-user folder. */
+function posixOwner(home: string, suffix: string): Owner {
+  const lock = acquirePosixLock(lockDirectoryFor(process.platform, home), suffix + '.lock');
+  if (lock === 'busy') refuse('CONNECTION_BUSY');
+  if (lock === 'unavailable') refuse('CREDENTIAL_UNAVAILABLE');
+  return { async close() {
+    try { lock.close(); } catch { refuse('CLEANUP_UNKNOWN'); }
   } };
 }
 

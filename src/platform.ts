@@ -1,6 +1,7 @@
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { posix, win32 } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 // Every operating-system difference lives here (GML-06 design). The Windows branches keep the
 // v0.1.0 logic and messages unchanged; macOS and Linux get checks that are at least as strict.
@@ -253,4 +254,97 @@ export function posixChainView(): ChainView {
       return result;
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// GML-09: single-owner GitHub lock on macOS and Linux (design 3.4, Fable finding 11, Grok Bot note C).
+// The Windows named pipe disappears when its process dies; a Unix socket file does not, and stale-socket
+// recovery races. Instead the owner holds a SQLite BEGIN EXCLUSIVE transaction on a per-user lock file.
+// SQLite's fcntl locks are released by the kernel when the process dies, so a crash never blocks the next start.
+
+export type OwnerLock = { close(): void };
+export type LockFailure = 'busy' | 'unavailable';
+
+/** POSIX home for the owner lock: the account database home, absolute, with trailing slashes removed. */
+export function posixOwnerHome(homedir: string): string | undefined {
+  if (typeof homedir !== 'string' || !homedir.startsWith('/') || homedir.includes('\0')) return undefined;
+  const home = homedir.replace(/\/+$/, '');
+  return home === '' ? undefined : home;
+}
+
+/** The per-user lock folder (design 3.4). */
+export function lockDirectoryFor(platform: string, home: string): string {
+  return platform === 'darwin' ? home + '/Library/Application Support/KitFlint Glance/locks'
+    : home + '/.local/state/kitflint-glance/locks';
+}
+
+const sqliteBusy = 5;
+
+function sqliteErrcode(error: unknown): number | undefined {
+  return typeof error === 'object' && error !== null && 'errcode' in error && typeof error.errcode === 'number'
+    ? error.errcode & 0xff : undefined;
+}
+
+/**
+ * Takes the lock `name` in `directory`. The folder must be a real 0700 folder owned by the user, and an existing lock
+ * file a real 0600 file with one link, owned by the user. Both are checked with lstat, which opens no handle: while
+ * the lock is held, the lock file is never opened or closed outside SQLite, because closing any handle on it would
+ * drop the POSIX lock. SQLite itself defers closing its own extra handles while a lock is held.
+ */
+export function acquirePosixLock(directory: string, name: string): OwnerLock | LockFailure {
+  const uid = process.getuid?.();
+  if (uid === undefined || !/^[0-9a-f]{64}\.lock$/.test(name)) return 'unavailable';
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const folder = lstatSync(directory);
+    if (!folder.isDirectory() || folder.isSymbolicLink() || folder.uid !== uid || (folder.mode & 0o777) !== 0o700) {
+      return 'unavailable';
+    }
+    const file = directory + '/' + name;
+    let existing = lstatIfExists(file);
+    if (!existing) {
+      try {
+        closeSync(openSync(file, 'wx', 0o600)); // not yet locked by anyone: creating it is safe
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return 'unavailable';
+      }
+      existing = lstatIfExists(file);
+    }
+    if (!existing?.isFile() || existing.isSymbolicLink() || existing.uid !== uid || (existing.mode & 0o777) !== 0o600 ||
+        existing.nlink !== 1) {
+      return 'unavailable';
+    }
+    let db: DatabaseSync;
+    try {
+      db = new DatabaseSync(file, { timeout: 0 });
+    } catch {
+      return 'unavailable';
+    }
+    try {
+      db.exec('BEGIN EXCLUSIVE');
+    } catch (error) {
+      try { db.close(); } catch { /* the connection never held the lock */ }
+      return sqliteErrcode(error) === sqliteBusy ? 'busy' : 'unavailable';
+    }
+    // The lock is held from here: the file is not opened, read or closed again outside this connection.
+    let closed = false;
+    return {
+      close() {
+        if (closed) return;
+        closed = true;
+        db.close();
+      },
+    };
+  } catch {
+    return 'unavailable';
+  }
+}
+
+function lstatIfExists(name: string) {
+  try {
+    return lstatSync(name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
 }
