@@ -5,6 +5,7 @@ import { isJSONRPCNotification, isJSONRPCRequest } from '@modelcontextprotocol/s
 import type { JSONRPCMessage, RequestId, Transport } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import type { StdioServerHandle } from '@modelcontextprotocol/server/stdio';
+import { startSupported, validRootSyntax } from './platform.ts';
 import { openBoard, openBoardReader } from './board.ts';
 import type { BoardReader } from './board.ts';
 import { createGlanceMcpServer } from './mcp.ts';
@@ -217,9 +218,8 @@ function diagnostic(code: ShutdownFailure): Promise<void> {
 function selectLaunch(args: string[]): { root: string; allowWrites: boolean } | undefined {
   const root = args[1];
   const allowWrites = args.length === 3 && args[2] === '--allow-writes';
-  if (process.platform !== 'win32' || (args.length !== 2 && !allowWrites) || args[0] !== '--root' ||
-      !/^[a-z]:[\\/]/i.test(root) || root.slice(2).includes(':') || root.includes('\0') ||
-      root.slice(3).split(/[\\/]/).some((part) => /[. ]$/.test(part))) return undefined;
+  if (!startSupported() || (args.length !== 2 && !allowWrites) || args[0] !== '--root' ||
+      typeof root !== 'string' || !validRootSyntax(root)) return undefined;
   return { root, allowWrites };
 }
 

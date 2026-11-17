@@ -1,7 +1,7 @@
 
 import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
-import { win32 as path } from 'node:path';
+import { boardPath as path, messages, rootParts, startSupported, validRootSyntax } from './platform.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { DatabaseSyncOptions } from 'node:sqlite';
 
@@ -90,17 +90,13 @@ export class SqliteStore {
 
   #verifyRoot(): string {
     const selected = this.#selected;
-    if (process.platform !== 'win32' || !/^[a-z]:[\\/]/i.test(selected) ||
-        selected.slice(2).includes(':') || selected.includes('\0') ||
-        selected.slice(3).split(/[\\/]/).some((part) => /[. ]$/.test(part))) {
-      throw new StoreError('INVALID_INPUT', 'Select an absolute local Windows directory.');
+    if (!startSupported() || !validRootSyntax(selected)) {
+      throw new StoreError('INVALID_INPUT', messages.badRoot);
     }
-    const normalized = path.normalize(selected);
-    const drive = path.parse(normalized).root;
-    const root = normalized === drive ? drive : normalized.replace(/\\+$/, '');
+    const { drive, root, segments } = rootParts(selected);
     const unavailable = this.#readOnly && this.#rootIdentity ? 'RECOVERY_REQUIRED' : 'INVALID_INPUT';
     let name = drive;
-    for (const segment of root.slice(drive.length).split('\\').filter(Boolean)) {
+    for (const segment of segments) {
       name = path.join(name, segment);
       const stat = lstatIfPresent(name);
       if (!stat?.isDirectory() || stat.isSymbolicLink() || !canonicalEquals(name)) {

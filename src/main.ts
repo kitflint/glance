@@ -1,8 +1,12 @@
 import { startHost } from './host.ts';
+import { looksLikeRoot, messages, startSupported } from './platform.ts';
 
 const [flag, root] = process.argv.slice(2);
-if (process.argv.length !== 4 || flag !== '--root' || !root || !/^[a-z]:[\\/]/i.test(root)) {
-  console.error('Usage: npm start -- --root <absolute local Windows directory>');
+if (!startSupported()) {
+  console.error(messages.unsupported);
+  process.exitCode = 1;
+} else if (process.argv.length !== 4 || flag !== '--root' || !root || !looksLikeRoot(root)) {
+  console.error(messages.usage);
   process.exitCode = 1;
 } else {
   try {
