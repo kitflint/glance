@@ -57,9 +57,20 @@ function directory(parent: string, name: string): string {
   return root;
 }
 
-function securityCase(name: string, exercise: (parent: string) => void | Promise<void>) {
-  test(name, { timeout: 60_000, signal: deadline }, async (t) => {
-    assert.equal(process.platform, 'win32');
+// GML-13: 'shared' cases run on every supported system; 'win32' cases use junctions and Windows path syntax;
+// 'posix' cases cover the Linux equivalents. macOS is on hold. Every skip prints its platform reason.
+type Platforms = 'shared' | 'win32' | 'posix';
+const windows = process.platform === 'win32';
+function skipFor(platforms: Platforms): string | false {
+  if (process.platform === 'darwin') return 'SKIP darwin: macOS is on hold';
+  if (platforms === 'win32' && !windows) return 'SKIP ' + process.platform + ': Windows junction and path-syntax case (POSIX equivalent is S05)';
+  if (platforms === 'posix' && windows) return 'SKIP win32: POSIX symlink and path-syntax case (Windows equivalent is S01)';
+  return false;
+}
+const redirectKind = windows ? 'junction' : 'symlink';
+
+function securityCase(name: string, platforms: Platforms, exercise: (parent: string) => void | Promise<void>) {
+  test(name, { timeout: 60_000, signal: deadline, skip: skipFor(platforms) }, async (t) => {
     const parent = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-local-safety-'));
     t.diagnostic('Retained local safety fixture: ' + parent);
     await exercise(parent);
@@ -99,7 +110,7 @@ function assertSelectionRefused(root: string, code: Failure['error']['code'], in
   } finally { assert.deepEqual(writer.close(), { closed: true }); }
 }
 
-securityCase('S01 rejects unsupported Windows roots and owned junction selections', (parent) => {
+securityCase('S01 rejects unsupported Windows roots and owned junction selections', 'win32', (parent) => {
   const root = directory(parent, 'board');
   const target = targetFor(parent);
   mkdirSync(join(target.directory, 'below'));
@@ -131,7 +142,7 @@ securityCase('S01 rejects unsupported Windows roots and owned junction selection
   }
 });
 
-securityCase('S02 refuses linked board files and reserved sidecar redirects', (parent) => {
+securityCase('S02 refuses linked board files and reserved sidecar redirects', 'shared', (parent) => {
   const original = directory(parent, 'original');
   seed(original);
   const linked = directory(parent, 'linked');
@@ -147,19 +158,48 @@ securityCase('S02 refuses linked board files and reserved sidecar redirects', (p
 
   const target = targetFor(parent);
   for (const suffix of ['journal', 'wal', 'shm']) {
-    for (const kind of ['directory', 'junction']) {
+    for (const kind of ['directory', redirectKind]) {
       const root = directory(parent, suffix + '-' + kind);
       seed(root);
       const sidecar = join(root, databaseName + '-' + suffix);
       if (kind === 'directory') mkdirSync(sidecar);
       else {
-        symlinkSync(target.directory, sidecar, 'junction');
+        symlinkSync(target.directory, sidecar, windows ? 'junction' : 'dir');
         assert(lstatSync(sidecar).isSymbolicLink());
       }
       const before = inventory(parent);
       assertSelectionRefused(root, 'RECOVERY_REQUIRED', false);
       assert.deepEqual(inventory(parent), before);
       assert.deepEqual(readFileSync(target.sentinel), sentinelBytes);
+    }
+  }
+});
+
+securityCase('S05 rejects unsupported POSIX roots and owned symlink selections', 'posix', (parent) => {
+  const root = directory(parent, 'board');
+  const target = targetFor(parent);
+  mkdirSync(join(target.directory, 'below'));
+  const redirect = join(root, 'redirect');
+  symlinkSync(target.directory, redirect, 'dir');
+  assert(lstatSync(redirect).isSymbolicLink(), 'Expected an actual symlink.');
+  const paths = [
+    { label: 'relative', value: 'glance-synthetic-relative' },
+    { label: 'filesystem root', value: '/' },
+    { label: 'empty segment', value: root + '//board' },
+    { label: 'dot segment', value: root + '/./x' },
+    { label: 'NUL', value: root + '\0x' },
+    { label: 'Windows drive syntax', value: 'C:\\glance-synthetic' },
+    { label: 'symlink root', value: redirect },
+    { label: 'symlink ancestor', value: join(redirect, 'below') },
+    { label: 'parent segment to owned sibling', value: root + '/../target', readOnlyProbe: true },
+  ];
+  for (const { label, value, readOnlyProbe } of paths) {
+    const before = inventory(parent);
+    try {
+      assertSelectionRefused(value, 'INVALID_INPUT', !readOnlyProbe);
+    } finally {
+      assert.deepEqual(inventory(parent), before, label);
+      assert.deepEqual(readFileSync(target.sentinel), sentinelBytes, label);
     }
   }
 });
@@ -190,7 +230,7 @@ async function assertToolRefusal(client: Client, name: string, args: Record<stri
   assert.equal(result.structuredContent, undefined);
 }
 
-securityCase('S03 MCP fences selected-board commands and returns saved instruction text as data', async (parent) => {
+securityCase('S03 MCP fences selected-board commands and returns saved instruction text as data', 'shared', async (parent) => {
   const root = directory(parent, 'board');
   const target = targetFor(parent);
   const initial = seed(root);
@@ -280,7 +320,7 @@ function json(reply: Reply): Record<string, unknown> {
   return record(value);
 }
 
-securityCase('S04 literal HTTP routes and exact origin, host and bearer checks protect the local board', async (parent) => {
+securityCase('S04 literal HTTP routes and exact origin, host and bearer checks protect the local board', 'shared', async (parent) => {
   const root = directory(parent, 'board');
   const target = targetFor(parent);
   const initial = seed(root);
