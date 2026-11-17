@@ -191,6 +191,36 @@ export function createBoundedStdioTransport(
   return transport;
 }
 
+type WriteDone = (error: NodeJS.ErrnoException | null, written: number, data: never) => void;
+const retryLimitMs = 50;
+
+/**
+ * GML-11: on Linux, fd 1 can be a non-blocking socket. A paused reader then gives EAGAIN, which is back-pressure,
+ * not a broken pipe. Retry with a short backoff so the send deadline reports OUTPUT_STALL; stop once output stops.
+ */
+export function patientOutput(stopped: () => boolean) {
+  const busy = (error: NodeJS.ErrnoException | null) => error?.code === 'EAGAIN' || error?.code === 'EWOULDBLOCK';
+  function retry(attempt: (wait: number) => void, wait: number): void {
+    setTimeout(attempt, wait, Math.min(wait * 2, retryLimitMs));
+  }
+  return {
+    write(fd: number, buffer: Buffer, offset: number, length: number, position: number | null, done: WriteDone): void {
+      const attempt = (wait: number) => write(fd, buffer, offset, length, position, (error, written, data) => {
+        if (busy(error) && !stopped()) retry(attempt, wait);
+        else done(error, written, data as never);
+      });
+      attempt(1);
+    },
+    writev(fd: number, buffers: NodeJS.ArrayBufferView[], position: number | null, done: WriteDone): void {
+      const attempt = (wait: number) => writev(fd, buffers, position, (error, written, data) => {
+        if (busy(error) && !stopped()) retry(attempt, wait);
+        else done(error, written, data as never);
+      });
+      attempt(1);
+    },
+  };
+}
+
 function terminateAtDeadline(): void {
   process.exitCode = 1;
   if (terminationAttempted) return;
@@ -225,12 +255,13 @@ function selectLaunch(args: string[]): { root: string; allowWrites: boolean } | 
 
 function run(root: string, allowWrites: boolean): void {
   const input = process.stdin;
+  let outputStopped = false;
   const output = createWriteStream('', {
     fd: 1,
     autoClose: false,
     highWaterMark: 1,
     // Explicit destroy still invokes WriteStream's close hook. Keep fd 1 process-owned.
-    fs: { write, writev, close: (_fd: number, done: (error: null) => void) => done(null) },
+    fs: { ...patientOutput(() => outputStopped), close: (_fd: number, done: (error: null) => void) => done(null) },
   });
   const outputDone = finished(output, { cleanup: true }).then(() => true, () => false);
   const readers = new Set<BoardReader>();
@@ -251,6 +282,7 @@ function run(root: string, allowWrites: boolean): void {
     process.exitCode = 1;
     armShutdownDeadline();
     diagnosticDone = diagnostic(code);
+    outputStopped = true;
     output.destroy(new Error('MCP output stopped.'));
   }
 
