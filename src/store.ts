@@ -1,7 +1,10 @@
 
 import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
-import { boardPath as path, messages, rootParts, startSupported, validRootSyntax } from './platform.ts';
+import {
+  boardPath as path, chainMessage, isWindows, messages, posixChainView, rootParts, sameCanonicalFor, startSupported,
+  validRootSyntax, verifyPosixChain,
+} from './platform.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { DatabaseSyncOptions } from 'node:sqlite';
 
@@ -63,7 +66,7 @@ function lstatIfPresent(name: string): BigIntStats | undefined {
 }
 
 function canonicalEquals(name: string): boolean {
-  return path.normalize(realpathSync.native(name)).toLowerCase() === name.toLowerCase();
+  return sameCanonicalFor(isWindows, name, realpathSync.native(name));
 }
 
 function normalizedSql(value: unknown): string {
@@ -93,15 +96,23 @@ export class SqliteStore {
     if (!startSupported() || !validRootSyntax(selected)) {
       throw new StoreError('INVALID_INPUT', messages.badRoot);
     }
-    const { drive, root, segments } = rootParts(selected);
+    const { drive, segments } = rootParts(selected);
+    let { root } = rootParts(selected);
     const unavailable = this.#readOnly && this.#rootIdentity ? 'RECOVERY_REQUIRED' : 'INVALID_INPUT';
-    let name = drive;
-    for (const segment of segments) {
-      name = path.join(name, segment);
-      const stat = lstatIfPresent(name);
-      if (!stat?.isDirectory() || stat.isSymbolicLink() || !canonicalEquals(name)) {
-        throw new StoreError(unavailable, 'The selected directory or a parent is unavailable or redirected.');
+    if (isWindows) {
+      let name = drive;
+      for (const segment of segments) {
+        name = path.join(name, segment);
+        const stat = lstatIfPresent(name);
+        if (!stat?.isDirectory() || stat.isSymbolicLink() || !canonicalEquals(name)) {
+          throw new StoreError(unavailable, 'The selected directory or a parent is unavailable or redirected.');
+        }
       }
+    } else {
+      // Design 3.2: allowed OS links are followed, and the store keeps the resolved root.
+      const chain = verifyPosixChain(segments, posixChainView());
+      if (!chain.ok) throw new StoreError(unavailable, chainMessage(chain.reason, chain.at));
+      root = chain.root;
     }
     const stat = lstatIfPresent(root);
     if (!stat?.isDirectory() || stat.isSymbolicLink() || !canonicalEquals(root)) {

@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { userInfo } from 'node:os';
 import { normalize } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { bindingKey } from './platform.ts';
 import { githubPendingFields, hasGithub, publicationDestination, publicationFields, publicationRefusal, publicationRetirable,
   publicationState, publicationTarget, publicationValues, samePublicationIssue } from './board.ts';
 import type { Changed, Failure, GithubCode, GithubCollection, GithubFact, GithubIssueValues, GithubKind,
@@ -544,7 +545,7 @@ class GithubConnection {
   constructor(board: Board, root: string, config: GithubAppConfig | null, dependencies: GithubDependencies) {
     this.#board = board;
     this.#config = config;
-    this.#rootBinding = createHash('sha256').update(root.toLowerCase()).digest('hex');
+    this.#rootBinding = createHash('sha256').update(bindingKey(root)).digest('hex');
     this.#request = dependencies.request ?? httpsRequest;
     const vaultFactory = dependencies.vault ?? nativeVault;
     this.#vault = async (target) => {
