@@ -16,10 +16,17 @@ function glibcRuntime(): boolean {
   return typeof header?.glibcVersionRuntime === 'string' && header.glibcVersionRuntime.length > 0;
 }
 
+/**
+ * macOS is on hold (Joshua, 17 November 2026: v0.2.0 is Windows and Linux only). The macOS code paths stay in place,
+ * but Glance refuses to start on a Mac until macOS is tested and resumed. Flip this only with Joshua's OK.
+ */
+export const macOSOnHold = true;
+
 /** The supported platform, or undefined. */
 export function currentPlatform(): PlatformId | undefined {
   const id = process.platform + '-' + process.arch;
-  if (id === 'win32-x64' || id === 'darwin-arm64' || id === 'darwin-x64') return id;
+  if (id === 'win32-x64') return id;
+  if ((id === 'darwin-arm64' || id === 'darwin-x64') && !macOSOnHold) return id;
   if (id === 'linux-x64' && glibcRuntime()) return id;
   return undefined;
 }
@@ -39,7 +46,7 @@ export const messages = isWindows ? {
 } : {
   usage: 'Usage: npm start -- --root <absolute local directory>',
   badRoot: 'Select an absolute local directory.',
-  unsupported: 'This system is not supported. Glance runs on Windows x64, macOS and Linux x64 (glibc).',
+  unsupported: 'This system is not supported. Glance runs on Windows x64 and Linux x64 (glibc).',
 };
 
 const posixMaxRootBytes = 1024;

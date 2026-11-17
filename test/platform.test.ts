@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { win32 } from 'node:path';
-import { currentPlatform, isWindows, looksLikeRootFor, messages, rootPartsFor, startSupported, validRootSyntaxFor } from '../src/platform.ts';
+import { currentPlatform, isWindows, looksLikeRootFor, macOSOnHold, messages, rootPartsFor, startSupported, validRootSyntaxFor } from '../src/platform.ts';
 
 // GML-07: board-root syntax. Both branches are pure, so both run on every system.
 
@@ -52,11 +52,13 @@ test('P05 root parts on POSIX drop one trailing slash and split segments', () =>
 
 test('P06 platform gate and messages', () => {
   assert.equal(startSupported(), isWindows || currentPlatform() !== undefined);
+  if (process.platform === 'darwin') assert.equal(currentPlatform(), undefined, 'macOS is on hold');
+  assert.equal(macOSOnHold, true);
   if (isWindows) {
     assert.equal(messages.usage, 'Usage: npm start -- --root <absolute local Windows directory>');
     assert.equal(messages.badRoot, 'Select an absolute local Windows directory.');
-  } else {
+  } else if (process.platform === 'linux') {
     assert.doesNotMatch(messages.usage + messages.badRoot, /Windows/);
-    assert.ok(currentPlatform(), 'CI and Docker runners are supported platforms');
+    assert.ok(currentPlatform(), 'Linux CI and Docker runners are supported platforms');
   }
 });

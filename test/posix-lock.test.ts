@@ -10,8 +10,8 @@ import type { OwnerLock } from '../src/platform.ts';
 
 // GML-09: the macOS and Linux single-owner GitHub lock (design 3.4, Fable finding 11, Grok Bot note C).
 
-const posix = process.platform !== 'win32';
-const skip = posix ? false : 'SKIP win32: POSIX lock (Windows keeps the named pipe; see github-connection tests)';
+const posix = process.platform === 'linux'; // macOS is on hold (v0.2.0 is Windows and Linux only)
+const skip = posix ? false : process.platform === 'darwin' ? 'SKIP darwin: macOS is on hold' : 'SKIP win32: POSIX lock (Windows keeps the named pipe; see github-connection tests)';
 const platformUrl = pathToFileURL(join(import.meta.dirname, '..', 'src', 'platform.ts')).href;
 const name = 'a'.repeat(64) + '.lock';
 

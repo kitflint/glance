@@ -9,8 +9,8 @@ import { SqliteStore, StoreError } from '../src/store.ts';
 // GML-08 on a real macOS or Linux filesystem. On Windows every case is skipped with a printed reason;
 // the same rules run everywhere against a fake filesystem in platform-chain.test.ts.
 
-const posix = process.platform !== 'win32';
-const skip = posix ? false : 'SKIP win32: POSIX filesystem case (covered by platform-chain.test.ts rule tables)';
+const posix = process.platform === 'linux'; // macOS is on hold (v0.2.0 is Windows and Linux only)
+const skip = posix ? false : process.platform === 'darwin' ? 'SKIP darwin: macOS is on hold' : 'SKIP win32: POSIX filesystem case (covered by platform-chain.test.ts rule tables)';
 
 function segments(path: string): string[] {
   return path.slice(1).split('/');
@@ -99,7 +99,7 @@ test('R05 a folder owned by another user is refused', { skip: skip || (process.g
 });
 
 test('R06 macOS: a case variant of the board folder is refused with the exact-case message', {
-  skip: process.platform === 'darwin' ? false : `SKIP ${process.platform}: case-insensitive APFS case`,
+  skip: 'SKIP: macOS is on hold (kept for when Joshua resumes macOS)',
 }, (t) => {
   const parent = sandbox(t, homedir());
   const board = join(parent, 'CaseBoard');
