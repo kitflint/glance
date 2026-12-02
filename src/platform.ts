@@ -112,6 +112,16 @@ export function bindingKeyFor(windows: boolean, canonicalRoot: string): string {
 }
 export const bindingKey = (canonicalRoot: string): string => bindingKeyFor(isWindows, canonicalRoot);
 
+/**
+ * The canonical root handed to the GitHub connection from a resolved real path. Windows keeps the v0.1.0 rule
+ * (trailing \ and / removed, except at a drive root). POSIX removes only trailing '/', keeping '/' itself, because
+ * a backslash is an ordinary name character there (R017 F5).
+ */
+export function bindingRootFor(windows: boolean, resolved: string, driveRootLength: number): string {
+  if (windows) return resolved.length > driveRootLength ? resolved.replace(/[\\/]+$/, '') : resolved;
+  return resolved.length > 1 ? resolved.replace(/\/+$/, '') : resolved;
+}
+
 export type NodeInfo = { isDirectory: boolean; isSymbolicLink: boolean; uid: number; gid: number; mode: number };
 export type ChainView = {
   lstat(name: string): NodeInfo | undefined; // undefined when the path does not exist
@@ -136,8 +146,10 @@ function join(parent: string, segment: string): string {
  *   parent is not writable by group or others (macOS /var, /tmp; Fedora Atomic /home); its target becomes the walk;
  * - every other segment must be a real directory whose realpath is itself exactly (a case-only difference is
  *   reported as 'case');
- * - every ancestor of the resolved root that group can write to needs the sticky bit or a root or user owner,
- *   and one that others can write to always needs the sticky bit;
+ * - every ancestor of the resolved root must be owned by root or the user (R017 F1); one that others can write to
+ *   must be sticky and root-owned (like /tmp); one that only group can write to must be sticky and root-owned, or
+ *   belong to the user's private group. POSIX ACLs are not visible in these mode bits (an ACL shows as the group mask),
+ *   so the Linux docs written in GML-25 will tell users not to grant other users write access by ACL (R017 F4);
  * - the resolved root must be owned by the user, never writable by others, and group-writable only for the
  *   user's own private group.
  */
@@ -177,9 +189,10 @@ export function verifyPosixChain(segments: readonly string[], view: ChainView): 
   for (let index = 0; index < parts.length; index += 1) {
     const info = view.lstat(ancestor);
     if (!info?.isDirectory || info.isSymbolicLink) return { ok: false, reason: 'redirected', at: ancestor };
-    const isSticky = (info.mode & sticky) !== 0;
-    if ((info.mode & otherWrite) !== 0 && !isSticky) return { ok: false, reason: 'parent-shared', at: ancestor };
-    if ((info.mode & groupWrite) !== 0 && !isSticky && info.uid !== 0 && info.uid !== view.uid) {
+    const stickyRoot = (info.mode & sticky) !== 0 && info.uid === 0;
+    if (info.uid !== 0 && info.uid !== view.uid) return { ok: false, reason: 'parent-shared', at: ancestor };
+    if ((info.mode & otherWrite) !== 0 && !stickyRoot) return { ok: false, reason: 'parent-shared', at: ancestor };
+    if ((info.mode & groupWrite) !== 0 && !stickyRoot && !view.privateGroup(info.gid)) {
       return { ok: false, reason: 'parent-shared', at: ancestor };
     }
     ancestor = join(ancestor, parts[index]);
@@ -192,15 +205,30 @@ export function verifyPosixChain(segments: readonly string[], view: ChainView): 
   return { ok: true, root };
 }
 
+/**
+ * The chmod fix as text that is safe to paste into any POSIX shell, fish included (R017 F9): the command names the path
+ * only when every character is a letter, digit, mark, space or one of / . _ + -, so no quote, backslash, $, backtick,
+ * control or format character can reach it. Any other path is left out of the command.
+ */
+const pasteSafePath = /^[\p{L}\p{N}\p{M}/._+\- ]+$/u;
+export function chmodHint(path: string, what: 'folder' | 'file'): string {
+  if (!pasteSafePath.test(path)) return 'Fix it with chmod g-w,o-w on that ' + what + '.';
+  return "Fix it with: chmod g-w,o-w '" + path + "'";
+}
+
+/** A path shown in a message only when it holds no control, format or line-separator character. */
+const unsafeToShow = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+
 /** User-facing text for a POSIX chain refusal. */
 export function chainMessage(failure: ChainFailure, at: string, mac = process.platform === 'darwin'): string {
   switch (failure) {
     case 'case':
       return "Use the folder's exact letter case" + (mac ? ', as shown in Finder.' : '.');
     case 'parent-shared':
-      return 'Other users can change a parent folder (' + at + '). Choose a folder inside your home folder.';
+      return 'Other users can change a parent folder' + (unsafeToShow.test(at) ? '' : ' (' + at + ')')
+        + '. Choose a folder inside your home folder.';
     case 'shared':
-      return "Other users can change the selected directory. Fix it with: chmod g-w,o-w '" + at + "'";
+      return 'Other users can change the selected directory. ' + chmodHint(at, 'folder');
     case 'not-owned':
       return 'The selected directory belongs to another user.';
     case 'redirected':
@@ -224,7 +252,7 @@ export function boardFileRule(info: Pick<NodeInfo, 'uid' | 'gid' | 'mode'>, view
 }
 export function boardFileMessage(failure: BoardFileFailure, file: string): string {
   return failure === 'not-owned' ? 'A board file belongs to another user.'
-    : "Other users can change a board file. Fix it with: chmod g-w,o-w '" + file + "'";
+    : 'Other users can change a board file. ' + chmodHint(file, 'file');
 }
 
 /**
@@ -234,8 +262,11 @@ export function boardFileMessage(failure: BoardFileFailure, file: string): strin
  */
 export function privateGroupFrom(gid: number, primaryGid: number, username: string, groupFile: string, passwdFile: string): boolean {
   if (gid !== primaryGid) return false;
-  const group = groupFile.split('\n').map((line) => line.split(':')).find((f) => f.length >= 4 && Number(f[2]) === gid && f[2] !== '');
-  if (!group || group[0] !== username) return false;
+  // R017 F10: every /etc/group line for this gid counts; exactly one is required.
+  const groups = groupFile.split('\n').map((line) => line.split(':')).filter((f) => f.length >= 4 && f[2] !== '' && Number(f[2]) === gid);
+  if (groups.length !== 1) return false;
+  const group = groups[0];
+  if (group[0] !== username) return false;
   const members = group[3].trim() === '' ? [] : group[3].trim().split(',');
   if (members.some((member) => member !== username)) return false;
   const others = passwdFile.split('\n').map((line) => line.split(':'))

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  bindingKeyFor, chainMessage, privateGroupFrom, sameCanonicalFor, verifyPosixChain,
+  bindingKeyFor, bindingRootFor, boardFileMessage, chainMessage, chmodHint, privateGroupFrom, sameCanonicalFor, verifyPosixChain,
 } from '../src/platform.ts';
 import type { ChainView, NodeInfo } from '../src/platform.ts';
 
@@ -89,15 +89,25 @@ test('C06 root folder permissions (note A): others-writable always refused; grou
   assert.equal(chainMessage('shared', '/Users/alex/Boards'), "Other users can change the selected directory. Fix it with: chmod g-w,o-w '/Users/alex/Boards'");
 });
 
-test('C07 parent folder permissions (note B and the others-write tightening)', () => {
-  const parent = (mode: number, uid: number) => ({ ...home, '/Users/alex': dir(uid, mode) });
-  const check = (mode: number, uid: number) => verifyPosixChain(['Users', 'alex', 'Boards'], view(parent(mode, uid)));
-  assert.equal(check(0o770, me).ok, true, 'group-writable parent owned by the user');
-  assert.equal(check(0o775, 0).ok, true, 'group-writable parent owned by root');
-  assert.deepEqual(check(0o770, 777), { ok: false, reason: 'parent-shared', at: '/Users/alex' }, 'group-writable parent owned by someone else');
-  assert.equal(check(0o1770, 777).ok, true, 'group-writable parent with the sticky bit');
-  assert.deepEqual(check(0o777, 0), { ok: false, reason: 'parent-shared', at: '/Users/alex' }, 'others-writable parent without sticky, even if root-owned');
-  assert.equal(check(0o1777, 0).ok, true, 'others-writable parent with sticky, like /tmp');
+test('C07 parent folders (R017 F1): owned by root or the user; writable only if sticky and root-owned, or the private group', () => {
+  const privateGid = 1000;
+  const parent = (mode: number, uid: number, gid: number) => ({ ...home, '/Users/alex': dir(uid, mode, gid) });
+  const check = (mode: number, uid: number, gid = 20) =>
+    verifyPosixChain(['Users', 'alex', 'Boards'], view(parent(mode, uid, gid), {}, privateGid));
+  const refused = { ok: false, reason: 'parent-shared', at: '/Users/alex' };
+  assert.equal(check(0o750, me).ok, true, 'a private parent owned by the user');
+  assert.equal(check(0o755, 0).ok, true, 'a read-only parent owned by root');
+  assert.deepEqual(check(0o755, 777), refused, 'F1: a parent owned by another user, at any mode');
+  assert.deepEqual(check(0o700, 777), refused, 'F1: even with no write bits for others');
+  assert.deepEqual(check(0o1777, 777), refused, 'F1: a sticky, others-writable parent owned by another user');
+  assert.deepEqual(check(0o1770, 777), refused, 'F1: a sticky, group-writable parent owned by another user');
+  assert.deepEqual(check(0o775, 0, 0), refused, 'F1: a root-owned, group-writable parent without the sticky bit');
+  assert.deepEqual(check(0o770, me, 20), refused, 'a user-owned parent writable by a shared group such as staff');
+  assert.equal(check(0o770, me, privateGid).ok, true, 'a user-owned parent writable only by the private group');
+  assert.equal(check(0o1770, 0, 0).ok, true, 'a sticky, group-writable parent owned by root');
+  assert.equal(check(0o1777, 0, 0).ok, true, 'a sticky, others-writable parent owned by root, like /tmp');
+  assert.deepEqual(check(0o777, 0, 0), refused, 'an others-writable parent without sticky, even if root-owned');
+  assert.deepEqual(check(0o777, me, privateGid), refused, 'others-write is refused even for the private group');
   const sharedRoot = { ...home, '/': dir(0, 0o777) };
   assert.deepEqual(verifyPosixChain(['Users', 'alex', 'Boards'], view(sharedRoot)), { ok: false, reason: 'parent-shared', at: '/' });
 });
@@ -119,6 +129,34 @@ test('C09 private group detection reads only local account files', () => {
     'another account uses it as primary group');
   assert.equal(privateGroupFrom(20, 20, 'alex', group, passwd), false, 'macOS staff');
   assert.equal(privateGroupFrom(1000, 1000, 'alex', '', ''), false, 'accounts outside the local files');
+  assert.equal(privateGroupFrom(1000, 1000, 'alex', group + 'team:x:1000:sam\n', passwd), false,
+    'R017 F10: a second /etc/group line with the same gid');
+  assert.equal(privateGroupFrom(1000, 1000, 'alex', 'team:x:1000:sam\n' + group, passwd), false,
+    'R017 F10: the duplicate line is found wherever it is');
+});
+
+test('C11 the chmod hint is safe to paste (R017 F9)', () => {
+  assert.equal(chmodHint('/home/a/Board', 'folder'), "Fix it with: chmod g-w,o-w '/home/a/Board'");
+  assert.equal(chmodHint('/home/한글/My Board_1.0+x-y', 'folder'), "Fix it with: chmod g-w,o-w '/home/한글/My Board_1.0+x-y'",
+    'letters in any script, spaces and . _ + - are kept');
+  const withheld = 'Fix it with chmod g-w,o-w on that folder.';
+  for (const path of ["/home/a/it's", "/home/a/x\\';touch pwn;#", '/a/$(id)', '/a/`id`', '/a/b\\c', '/a/x\nrm -rf ~',
+    '/a/\u001bx', '/a/\u009bx', '/a/\u202ex', '/a/\u2028x']) {
+    assert.equal(chmodHint(path, 'folder'), withheld, JSON.stringify(path));
+  }
+  assert.equal(chainMessage('shared', "/a/b'c"), 'Other users can change the selected directory. ' + withheld);
+  assert.equal(boardFileMessage('shared', '/a/\u001bx'), 'Other users can change a board file. Fix it with chmod g-w,o-w on that file.');
+  assert.equal(chainMessage('parent-shared', '/srv/x'), 'Other users can change a parent folder (/srv/x). Choose a folder inside your home folder.');
+  assert.equal(chainMessage('parent-shared', '/srv/\u202ex'), 'Other users can change a parent folder. Choose a folder inside your home folder.');
+});
+
+test('C12 the GitHub root binding is exact on POSIX and unchanged on Windows (R017 F5)', () => {
+  assert.equal(bindingRootFor(false, '/home/a/board\\', 1), '/home/a/board\\', 'a trailing backslash is part of the name');
+  assert.notEqual(bindingRootFor(false, '/home/a/board\\', 1), bindingRootFor(false, '/home/a/board', 1));
+  assert.equal(bindingRootFor(false, '/home/a/board/', 1), '/home/a/board');
+  assert.equal(bindingRootFor(false, '/', 1), '/');
+  assert.equal(bindingRootFor(true, 'C:\\Boards\\Team\\', 3), 'C:\\Boards\\Team');
+  assert.equal(bindingRootFor(true, 'C:\\', 3), 'C:\\');
 });
 
 test('C10 canonical comparison and root binding: Windows unchanged, POSIX exact', () => {

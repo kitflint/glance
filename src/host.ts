@@ -10,6 +10,7 @@ import type { Failure } from './board.ts';
 import { githubApp } from './github-config.ts';
 import type { GithubAppConfig } from './github-config.ts';
 import { createGithubConnection, githubErrorResponse, githubHttpStatus, githubOverview } from './github.ts';
+import { bindingRootFor, isWindows } from './platform.ts';
 import type { GithubDependencies } from './github.ts';
 
 const bindAddress = '127.0.0.1';
@@ -280,7 +281,7 @@ export async function startHost(root: string, options?: {
         let canonicalRoot: string;
         try {
           const resolved = normalize(realpathSync.native(root));
-          canonicalRoot = resolved.length > parse(resolved).root.length ? resolved.replace(/[\\/]+$/, '') : resolved;
+          canonicalRoot = bindingRootFor(isWindows, resolved, parse(resolved).root.length);
         } catch {
           refuse(res, 503, 'CREDENTIAL_UNAVAILABLE', 'The selected board location could not be verified.');
           return;
