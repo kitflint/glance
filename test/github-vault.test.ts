@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openBoard } from '../src/board.ts';
-import { createGithubConnection, keyringLockedMessage, linuxVault, lockedCleanupMessage, partialCleanupMessage, sessionOnlyCredentialNote } from '../src/github.ts';
+import { createGithubConnection, keyringLockedMessage, linuxVault, lockedCleanupMessage, noKeyringMessage, partialCleanupMessage,
+  sessionOnlyCredentialNote } from '../src/github.ts';
 import type { GithubDependencies, LinuxStore, NativeEntry } from '../src/github.ts';
 import { config, githubFixture } from './fixtures/github/host-worker.ts';
 
@@ -85,56 +86,44 @@ function fakeOpen(stores: Record<LinuxStore, FakeStore>) {
   };
 }
 
-test('V01 Linux store choice: Secret Service first, keyutils only on purpose, never a file', async () => {
+test('V01 Linux store choice: Secret Service only; no desktop keyring means no GitHub sign-in, never keyutils or a file', async () => {
   const secret = fakeStore(), kernel = fakeStore();
-  const both = linuxVault(fakeOpen({ 'secret-service': secret, keyutils: kernel }));
-  assert.equal(both.lostOnRestart, false);
-  await both.write(Buffer.from('token'));
+  const vault = linuxVault(fakeOpen({ 'secret-service': secret, keyutils: kernel }));
+  assert.equal(vault.lostOnRestart, undefined);
+  await vault.write(Buffer.from('token'));
   assert.equal(secret.writes, 1, 'Secret Service takes the write');
-  assert.equal(kernel.writes, 0);
-  const bare = fakeStore();
-  const kernelOnly = linuxVault(fakeOpen({ 'secret-service': null, keyutils: bare }));
-  assert.equal(kernelOnly.lostOnRestart, true, 'keyutils only when Secret Service cannot be opened');
-  await kernelOnly.write(Buffer.from('token'));
-  assert.equal(bare.writes, 1);
-  assert.throws(() => linuxVault(fakeOpen({ 'secret-service': null, keyutils: null })),
-    (error: unknown) => error instanceof Error && error.message === 'Protected GitHub credentials are unavailable.');
+  assert.equal(kernel.writes, 0, 'keyutils is never written (decision of 2 December 2026)');
+  for (const keyutils of [fakeStore(), null]) {
+    assert.throws(() => linuxVault(fakeOpen({ 'secret-service': null, keyutils })),
+      (error: unknown) => error instanceof Error && error.message === noKeyringMessage
+        && (error as { code?: string }).code === 'CREDENTIAL_UNAVAILABLE');
+  }
 });
 
-test('V06 Linux cleanup looks in both stores and is confirmed only when both answer (R017 F2, F3)', async () => {
-  // A copy in the other store is found, and a write removes it.
+test('V06 Linux cleanup: Secret Service answers for absence, and an older keyutils copy is deleted too (R017 F2, F3)', async () => {
+  // A copy an earlier build left in keyutils is listed for cleanup, is not used for sign-in, and is removed by a write.
   let secret = fakeStore(), kernel = fakeStore('older');
   let vault = linuxVault(fakeOpen({ 'secret-service': secret, keyutils: kernel }));
-  assert.equal((await vault.read())?.toString(), 'older', 'a sign-in kept in keyutils is still found from the desktop');
+  assert.equal(await vault.read(), null, 'a keyutils copy is not used to sign in');
+  assert.deepEqual(await vault.readAll!(), [], 'a keyutils copy is not an item cleanup checks');
   await vault.write(Buffer.from('newer'));
-  assert.equal(kernel.items.size, 0, 'the older copy in keyutils is removed after the write');
+  assert.equal(kernel.items.size, 0, 'the older keyutils copy is removed after the write');
   assert.equal((await vault.read())?.toString(), 'newer');
-  // Both stores hold a copy: both are listed and both are deleted.
+  // Both stores hold a copy: only the Secret Service item is checked, and both are deleted.
   secret = fakeStore('a'); kernel = fakeStore('b');
   vault = linuxVault(fakeOpen({ 'secret-service': secret, keyutils: kernel }));
-  assert.deepEqual((await vault.readAll!()).items.map(String), ['a', 'b']);
-  assert.equal(await vault.remove(), true);
+  assert.deepEqual((await vault.readAll!()).map(String), ['a']);
+  await vault.remove();
   assert.equal(secret.items.size + kernel.items.size, 0);
-  assert.deepEqual(await vault.readAll!(), { items: [], complete: true }, 'absence is confirmed when both stores answer');
-  // The R017 F2 case: signed in on the desktop, disconnected where Secret Service cannot be opened.
-  vault = linuxVault(fakeOpen({ 'secret-service': null, keyutils: fakeStore() }));
-  assert.deepEqual(await vault.readAll!(), { items: [], complete: false }, 'an unreachable store is never confirmed absent');
-  assert.equal(await vault.remove(), false);
-  // A failed delete of the older copy does not undo or fail the write.
-  secret = fakeStore(); kernel = fakeStore('older'); kernel.fail = new Error('keyctl: operation not permitted');
+  assert.deepEqual(await vault.readAll!(), []);
+  // A refused keyctl call does not stop Secret Service: no write, read or cleanup fails because of it.
+  secret = fakeStore(); kernel = fakeStore('older'); kernel.fail = new Error("Couldn't access platform storage: keyutils: permission denied");
   vault = linuxVault(fakeOpen({ 'secret-service': secret, keyutils: kernel }));
   await vault.write(Buffer.from('newer'));
-  assert.equal(secret.items.get('k')?.toString(), 'newer');
-  // A refused keyctl call is not reported as a locked keyring: only Secret Service has a lock.
-  kernel = fakeStore(); kernel.fail = new Error("Couldn't access platform storage: keyutils: permission denied");
-  vault = linuxVault(fakeOpen({ 'secret-service': null, keyutils: kernel }));
-  await assert.rejects(vault.read(), (error: unknown) => error instanceof Error && error.message === 'Protected GitHub credentials are unavailable.');
-  // The other store fails while answering: not confirmed.
-  kernel = fakeStore(); kernel.fail = new Error('keyctl: operation not permitted');
-  vault = linuxVault(fakeOpen({ 'secret-service': fakeStore(), keyutils: kernel }));
-  assert.equal((await vault.readAll!()).complete, false);
-  assert.equal(await vault.remove(), false);
-  assert.equal(await vault.read(), null, 'a failing keyutils does not stop Secret Service sign-in');
+  assert.deepEqual((await vault.readAll!()).map(String), ['newer']);
+  await vault.remove();
+  assert.equal(secret.items.size, 0);
+  assert.equal(kernel.items.get('k')?.toString(), 'older', 'a keyutils copy that cannot be deleted stays: best effort only');
   // F3: a locked keyring that holds the item fails loudly; Glance shows the unlock text, never "absent".
   secret = fakeStore('held'); secret.fail = lockedError();
   vault = linuxVault(fakeOpen({ 'secret-service': secret, keyutils: fakeStore() }));
@@ -142,9 +131,10 @@ test('V06 Linux cleanup looks in both stores and is confirmed only when both ans
     await assert.rejects(call(), (error: unknown) => error instanceof Error && error.message === keyringLockedMessage
       && (error as { code?: string }).code === 'CREDENTIAL_UNAVAILABLE');
   }
+  assert.equal(secret.items.get('k')?.toString(), 'held');
 });
 
-withBoard('V07 a disconnect that cannot check Secret Service reports cleanup unknown with the keyring text (R017 F2)', {},
+withBoard('V07 a disconnect that cannot reach Secret Service reports cleanup unknown with the keyring text (R017 F2)', {},
   async ({ fixture, connect, version }) => {
     const stores: Record<LinuxStore, FakeStore> = { 'secret-service': fakeStore(), keyutils: fakeStore() };
     const desktop = connect({ vault: async () => linuxVault(fakeOpen(stores)) });
@@ -153,18 +143,23 @@ withBoard('V07 a disconnect that cannot check Secret Service reports cleanup unk
     await desktop.close();
     const ssh = connect({ vault: async () => linuxVault(fakeOpen({ ...stores, 'secret-service': null })) });
     const out = ssh.disconnect(session, version());
-    const done1 = await status(ssh, out.operationId, (value) => value.cleanup === 'complete' || value.cleanup === 'unknown');
-    assert.equal(done1.cleanup, 'unknown', 'not reported complete while Secret Service may hold the token');
-    assert.equal(done1.message, partialCleanupMessage);
+    const first = await status(ssh, out.operationId, (value) => value.cleanup === 'complete' || value.cleanup === 'unknown');
+    assert.equal(first.cleanup, 'unknown', 'not reported complete while Secret Service may hold the token');
+    assert.equal(first.message, partialCleanupMessage);
     assert.equal(stores['secret-service']!.items.size, 1);
     await ssh.close();
     // Back on the desktop: signing in removes the old copy, and the next disconnect is complete.
     const again = connect({ vault: async () => linuxVault(fakeOpen(stores)) });
+    const deletesBefore = stores['secret-service']!.deletes;
     assert.equal((await activate(again, version)).state, 'succeeded');
+    assert.equal(stores['secret-service']!.deletes, deletesBefore + 1, 'signing in again deleted the old copy (not just overwrote it)');
+    // A copy an earlier build left in keyutils, which no current epoch matches, does not block cleanup and is deleted.
+    stores.keyutils!.items.set('k', Buffer.from('legacy copy from an earlier build'));
     const out2 = again.disconnect(session, version());
     assert.equal((await status(again, out2.operationId, (value) => value.cleanup === 'complete' || value.cleanup === 'unknown')).cleanup,
       'complete');
     assert.equal(stores['secret-service']!.items.size + stores.keyutils!.items.size, 0, 'no copy is left in either store');
+    assert.equal(stores.keyutils!.writes, 0, 'keyutils was never written');
     assert.equal(fixture.control.opens, fixture.control.closes);
   });
 
@@ -218,7 +213,7 @@ withBoard('V03 a fast vault call is unaffected by the deadline, and a timed-out 
     assert.equal(connection.overview(session, {}).credentialState, 'reconnect-required');
   });
 
-withBoard('V04 the keyutils store is reported as session-only; Secret Service shows no note', {}, async ({ fixture, connect, version }) => {
+withBoard('V04 a vault that reports lostOnRestart shows the session-only note; Secret Service shows no note', {}, async ({ fixture, connect, version }) => {
   const plain = fixture.dependencies.vault!;
   const kernel = connect({ vault: async (target) => ({ ...await plain(target), lostOnRestart: true }) });
   assert.equal(kernel.overview(session, {}).credentialNote, null);
@@ -255,22 +250,19 @@ withBoard('V05 native Linux vault: ' + (expect ?? 'unset'), { skip: nativeSkip }
     const cleaned = await status(connection, out.operationId, (value) => done.has(value.state));
     assert.equal(cleaned.cleanup, 'unknown', 'a locked keyring is never confirmed clean');
     assert.equal(cleaned.message, lockedCleanupMessage);
-  } else if (expect === 'secret-service' || expect === 'keyutils') {
+  } else if (expect === 'secret-service') {
     assert.equal(result.state, 'succeeded', JSON.stringify(result));
     assert.equal(overview.credentialState, 'active-for-this-process');
-    assert.equal(overview.credentialNote, expect === 'keyutils' ? sessionOnlyCredentialNote : null);
+    assert.equal(overview.credentialNote, null);
     const refresh = connection.refresh(session, { ...version(), scope });
     assert.equal((await status(connection, refresh.operationId, (value) => done.has(value.state))).state, 'succeeded');
     const out = connection.disconnect(session, version());
-    const cleaned = await status(connection, out.operationId, (value) => done.has(value.state));
-    // With no session bus, Secret Service cannot be checked, so cleanup is never reported complete (R017 F2).
-    assert.equal(cleaned.cleanup, expect === 'keyutils' ? 'unknown' : 'complete', JSON.stringify(cleaned));
-    if (expect === 'keyutils') assert.equal(cleaned.message, partialCleanupMessage);
+    assert.equal((await status(connection, out.operationId, (value) => done.has(value.state))).cleanup, 'complete');
   } else {
     assert.equal(result.state, 'failed', JSON.stringify(result));
     assert.equal(result.code, 'CREDENTIAL_UNAVAILABLE', JSON.stringify(result));
-    // R017 F3: a locked keyring asks to be unlocked; with no keyring at all the plain text stays.
-    assert.equal(result.message, expect === 'locked' ? keyringLockedMessage : 'Protected GitHub credentials are unavailable.');
+    // R017 F3: a locked keyring asks to be unlocked. With no desktop keyring (keyutils alone or nothing) there is no sign-in.
+    assert.equal(result.message, expect === 'locked' ? keyringLockedMessage : noKeyringMessage);
     if (expect === 'locked') assert(performance.now() - started < 10_000, 'the native lock error answered, not the 20 s deadline');
     assert.notEqual(overview.credentialState, 'active-for-this-process');
   }
