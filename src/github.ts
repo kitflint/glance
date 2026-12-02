@@ -19,7 +19,14 @@ type Request = { url: URL; method: 'GET' | 'POST' | 'PATCH'; headers: Record<str
   signal: AbortSignal; observedStatus?: (status: number) => void };
 type Owner = { close(): Promise<void> };
 /** `lostOnRestart`: the Linux kernel keyutils store, used only when Secret Service is unavailable (GML-10, note F). */
-type Vault = { read(): Promise<Buffer | null>; write(value: Buffer): Promise<void>; remove(): Promise<void>; lostOnRestart?: boolean };
+/**
+ * `remove()` resolves false when it could not confirm every store. `readAll()` (Linux, R017 F2) lists the entry in every
+ * store, with `complete` false when a store could not be opened or answered.
+ */
+type Vault = {
+  read(): Promise<Buffer | null>; write(value: Buffer): Promise<void>; remove(): Promise<boolean | void>; lostOnRestart?: boolean;
+  readAll?(): Promise<{ items: Buffer[]; complete: boolean }>;
+};
 type Target = { boardId: string; generation: string; rootBinding: string };
 export type GithubDependencies = {
   request?: (input: Request) => Promise<Reply>;
@@ -48,7 +55,13 @@ const hashPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 const apiVersion = '2026-03-10';
 const linuxVaultDeadline = 20_000;
 export const keyringLockedMessage = 'Unlock your keyring, then try again.';
-export const sessionOnlyCredentialNote = 'No system keyring is available, so GitHub sign-in is kept only until this computer restarts. Sign in again after a restart.';
+/** Linux cleanup that removed what it could reach but could not check every keyring store (R017 F2). */
+export const partialCleanupMessage = 'Local credential cleanup could not be confirmed: Glance could not check every keyring store, so a copy of '
+  + 'this sign-in may remain. To remove it, open Glance from the desktop with the keyring unlocked, sign in, then disconnect.';
+/** Linux cleanup stopped by a locked keyring (R017 F3). */
+export const lockedCleanupMessage = 'Local credential cleanup could not be confirmed because the keyring is locked. Unlock your keyring, '
+  + 'then sign in and disconnect again.';
+export const sessionOnlyCredentialNote ='No system keyring is available, so GitHub sign-in is kept only until this computer restarts. Sign in again after a restart.';
 const messages: Record<GithubCode, string> = {
   CONFIG_REQUIRED: 'GitHub connection is not configured in this build.',
   PLATFORM_UNSUPPORTED: 'Protected GitHub credentials require Windows x64 or Linux x64.',
@@ -182,11 +195,79 @@ function nativePlatform(): void {
   // v0.2.0: Windows x64 and Linux x64. macOS stays refused while it is on hold.
   if (process.arch !== 'x64' || (process.platform !== 'win32' && process.platform !== 'linux')) refuse('PLATFORM_UNSUPPORTED');
 }
-type LinuxStore = 'secret-service' | 'keyutils';
-/** GML-10: Secret Service first; the kernel keyutils store only on purpose when Secret Service cannot be opened. Never a file. */
-export function openLinuxEntry<T>(open: (store: LinuxStore) => T): { entry: T; lostOnRestart: boolean } {
-  try { return { entry: open('secret-service'), lostOnRestart: false }; }
-  catch { return { entry: open('keyutils'), lostOnRestart: true }; }
+export type LinuxStore = 'secret-service' | 'keyutils';
+export type NativeEntry = {
+  getSecret(): Promise<number[] | null>; setSecret(value: Buffer): Promise<void>; deleteCredential(): Promise<boolean>;
+};
+/**
+ * keyring-rs reports a locked keyring whose unlock prompt was dismissed as "Couldn't access platform storage". A locked
+ * gnome-keyring does not hide an item it holds: reading or deleting it fails this way (R017 F3 probe).
+ */
+function lockedKeyring(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith("Couldn't access platform storage");
+}
+function nativeFailure(error: unknown, store: LinuxStore): never {
+  if (error instanceof GithubError) throw error;
+  // Only Secret Service has a lock to open; keyutils uses the same error text for a refused keyctl call.
+  if (store === 'secret-service' && lockedKeyring(error)) throw new GithubError('CREDENTIAL_UNAVAILABLE', undefined, keyringLockedMessage);
+  return refuse('CREDENTIAL_UNAVAILABLE');
+}
+function storedBytes(bytes: number[] | null): Buffer | null {
+  if (bytes === null) return null;
+  if (!Array.isArray(bytes) || bytes.length > maxRecord || bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
+    refuse('CREDENTIAL_UNAVAILABLE');
+  }
+  return Buffer.from(bytes);
+}
+/**
+ * GML-10 Linux vault over both stores (R017 F2). Writes go to Secret Service, or to the kernel keyutils store only on
+ * purpose when Secret Service cannot be opened; never a file. Reads look in both. Cleanup counts as confirmed only when
+ * every store could be opened and answered: a store that cannot be reached may still hold a copy.
+ */
+export function linuxVault(open: (store: LinuxStore) => NativeEntry): Vault {
+  const opened: { store: LinuxStore; entry: NativeEntry }[] = [];
+  let unreachable = false;
+  for (const store of ['secret-service', 'keyutils'] as const) {
+    try { opened.push({ store, entry: open(store) }); } catch { unreachable = true; }
+  }
+  const [primary, other] = opened;
+  if (!primary) return refuse('CREDENTIAL_UNAVAILABLE');
+  const native = async <T>(action: () => Promise<T>): Promise<T> => {
+    try { return await action(); } catch (error) { return nativeFailure(error, primary.store); }
+  };
+  return {
+    lostOnRestart: primary.store === 'keyutils',
+    async read() {
+      const found = await native(async () => storedBytes(await primary.entry.getSecret()));
+      if (found || !other) return found;
+      try { return storedBytes(await other.entry.getSecret()); } catch { return null; }
+    },
+    async write(value) {
+      await native(() => primary.entry.setSecret(value));
+      // An older copy in the other store would outlive this sign-in; cleanup still checks both stores.
+      if (other) try { await other.entry.deleteCredential(); } catch { /* best effort */ }
+    },
+    async readAll() {
+      const items: Buffer[] = [];
+      let complete = !unreachable;
+      for (const { entry } of opened) {
+        try {
+          const found = storedBytes(await entry.getSecret());
+          if (found) items.push(found);
+        } catch (error) {
+          if (entry === primary.entry) nativeFailure(error, primary.store);
+          complete = false;
+        }
+      }
+      return { items, complete };
+    },
+    async remove() {
+      await native(() => primary.entry.deleteCredential());
+      let complete = !unreachable;
+      if (other) try { await other.entry.deleteCredential(); } catch { complete = false; }
+      return complete;
+    },
+  };
 }
 function targetName(target: Target): string {
   if (!boardPattern.test(target.boardId) || !uuidPattern.test(target.generation)) refuse('CREDENTIAL_MISMATCH');
@@ -198,23 +279,12 @@ async function nativeVault(target: Target): Promise<Vault> {
   try {
     const packageName = '@napi-rs/keyring';
     const { AsyncEntry } = await import(packageName) as {
-      AsyncEntry: new (service: string, user: string, options?: { linux: { store: LinuxStore } }) => {
-        getSecret(): Promise<number[] | null>; setSecret(value: Buffer): Promise<void>; deleteCredential(): Promise<boolean>;
-      };
+      AsyncEntry: new (service: string, user: string, options?: { linux: { store: LinuxStore } }) => NativeEntry;
     };
-    const { entry, lostOnRestart } = process.platform === 'linux'
-      ? openLinuxEntry((store) => new AsyncEntry(service, username, { linux: { store } }))
-      : { entry: new AsyncEntry(service, username), lostOnRestart: false };
+    if (process.platform === 'linux') return linuxVault((store) => new AsyncEntry(service, username, { linux: { store } }));
+    const entry = new AsyncEntry(service, username);
     return {
-      lostOnRestart,
-      async read() {
-        const bytes = await entry.getSecret();
-        if (bytes === null) return null;
-        if (!Array.isArray(bytes) || bytes.length > maxRecord || bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
-          refuse('CREDENTIAL_UNAVAILABLE');
-        }
-        return Buffer.from(bytes);
-      },
+      async read() { return storedBytes(await entry.getSecret()); },
       write: (value) => entry.setSecret(value),
       async remove() { await entry.deleteCredential(); },
     };
@@ -596,7 +666,9 @@ class GithubConnection {
       const vault = await safe(() => vaultFactory(target));
       this.#credentialNote = vault.lostOnRestart ? sessionOnlyCredentialNote : null;
       const call = <T>(action: () => Promise<T>) => safe(() => this.#bounded(action, deadline));
-      return { read: () => call(() => vault.read()), write: (bytes) => call(() => vault.write(bytes)), remove: () => call(() => vault.remove()) };
+      const readAll = vault.readAll?.bind(vault);
+      return { read: () => call(() => vault.read()), write: (bytes) => call(() => vault.write(bytes)), remove: () => call(() => vault.remove()),
+        ...(readAll ? { readAll: () => call(readAll) } : {}) };
     };
     const acquire = dependencies.acquire ?? acquireGithubOwner;
     this.#acquire = async (target) => {
@@ -1314,15 +1386,20 @@ class GithubConnection {
       try {
         this.#sameFence(work);
         const vault = await this.#vault(target);
-        const bytes = await vault.read();
+        const found = vault.readAll ? await vault.readAll() : { items: [await vault.read()].filter((bytes) => bytes !== null), complete: true };
         this.#sameFence(work);
-        if (bytes) {
+        for (const bytes of found.items) {
           const entry = credential(bytes, target, config.clientId);
           if (!epochs.has(entry.connectionEpoch)) refuse('CREDENTIAL_MISMATCH');
-          await vault.remove();
         }
-        confirmed = true;
-      } catch { /* Only exact deletion or confirmed absence qualifies. */ }
+        // Linux (R017 F2): delete in every store that opened, and confirm only when every store answered.
+        const removed = vault.readAll || found.items.length ? await vault.remove() : true;
+        confirmed = found.complete && removed !== false;
+        if (!confirmed) work.detail = { code: 'CLEANUP_UNKNOWN', message: partialCleanupMessage };
+      } catch (error) {
+        // Only exact deletion or confirmed absence qualifies.
+        if (keyringTimedOut(error)) work.detail = { code: 'CLEANUP_UNKNOWN', message: lockedCleanupMessage };
+      }
       try { await work.owner.close(); work.owner = undefined; }
       catch { confirmed = false; }
       work.cleanup = confirmed ? 'complete' : 'unknown';
