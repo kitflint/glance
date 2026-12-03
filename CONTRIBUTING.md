@@ -4,21 +4,28 @@ Keep each change scoped to a reproducible problem or a clearly described workflo
 
 ## Local checks
 
-Use Windows x64, Node.js 24.22.1 and a qualified local NTFS directory. Follow the candidate dependency setup in the [Quickstart](docs/QUICKSTART.md). The existing package typecheck command is:
+Use Windows x64 with a local NTFS directory, or Linux x64 (glibc) with a private folder in your home folder, and Node.js 24.22.1 and npm 12.2.2. Follow the dependency setup in the [Quickstart](docs/QUICKSTART.md). The typecheck command is:
 
-~~~powershell
+~~~sh
 npm run typecheck
 ~~~
 
-Run the full 15-file serial suite from the app directory:
+Run the full serial suite, every file matching `test/*.test.ts`, from the app directory:
 
-~~~powershell
-node --test --test-concurrency=1 test/board.test.ts test/store.test.ts test/host.test.ts test/readonly.test.ts test/mcp.test.ts test/mcp-write.test.ts test/review.test.ts test/security.test.ts test/public-export.test.ts test/github-board.test.ts test/github-connection.test.ts test/github-host.test.ts test/github-mcp.test.ts test/github-publication-board.test.ts test/github-publication.test.ts
+~~~sh
+npm run test:all
 ~~~
 
-The package's `npm test` script runs the smaller board, store and host subset. Use the explicit command above when reporting the full suite.
+The package's `npm test` script runs the smaller board, store and host subset. Use `npm run test:all` when reporting the full suite. Some cases run only on one system and are reported as skipped on the other.
 
-Optional browser journeys use a separately installed local Playwright package directory and Chrome executable. Point `KFG_PLAYWRIGHT_ROOT` and `KFG_CHROME_EXECUTABLE` at the installations you intend to use. These variables are for the process you run the journeys from. The scripts have no browser download or discovery fallback.
+**Linux test variables.** `.github/workflows/ci.yml` shows the full Linux set-up.
+
+- **`KFG_KEYRING_EXPECT`:** states which keyring the run should find, so the vault test checks that the result matches.
+  - `none`: no session bus.
+  - `secret-service`: an unlocked GNOME Keyring, for example started with `dbus-run-session` and `gnome-keyring-daemon --unlock`.
+- **`KFG_FOREIGN_PARENT_BOARD`:** a board folder of yours inside a folder owned by another account, such as `nobody`. It runs the check that Glance refuses such a parent. It needs `sudo` to set up, so leave it unset if you can't.
+
+Optional browser journeys use a separately installed local Playwright package directory and Chrome executable. Point `KFG_PLAYWRIGHT_ROOT` and `KFG_CHROME_EXECUTABLE` at the installations you intend to use. These variables are for the process you run the journeys from. The scripts have no browser download or discovery fallback. Set `KFG_JOURNEY_WIDTH=narrow` to run the review and security journeys at a 390-pixel width.
 
 ~~~powershell
 $env:KFG_PLAYWRIGHT_ROOT = "D:/Tools/browser-check/node_modules/playwright"
@@ -26,14 +33,19 @@ $env:KFG_CHROME_EXECUTABLE = "C:/Tools/Chrome/chrome.exe"
 node test/journey.mjs
 ~~~
 
+~~~sh
+npm install --no-save --ignore-scripts --prefix "$HOME/pw" playwright-core@1.62.1
+KFG_PLAYWRIGHT_ROOT="$HOME/pw/node_modules/playwright-core" KFG_CHROME_EXECUTABLE=/opt/google/chrome/chrome node test/journey.mjs
+~~~
+
 **Test-only tools.** Playwright is the only test-only tool, and it is not in `package.json` or the lockfile. On Linux, CI and Docker install exactly `playwright-core@1.62.1` into a separate folder with `npm install --no-save --ignore-scripts --prefix <folder> playwright-core@1.62.1`, then point `KFG_PLAYWRIGHT_ROOT` at `<folder>/node_modules/playwright-core` and `KFG_CHROME_EXECUTABLE` at Chrome or Chromium (for example `/opt/google/chrome/chrome`). The journeys refuse any other Playwright version. Do not add a test-only tool to the lockfile.
 
-The existing targeted scripts are `test/review-journey.mjs`, `test/security-journey.mjs`, `test/github-journey.mjs`, `test/github-publication-journey.mjs` and `test/public-journey.mjs`. Use only local synthetic fixtures. A fixture's success marker does not establish live provider behavior, named assistant-client compatibility or public release. Report any timeout, incomplete capture or unconfirmed shutdown alongside the observed results. See [Compatibility](docs/COMPATIBILITY.md) for the recorded scope.
+The existing targeted scripts are `test/review-journey.mjs`, `test/security-journey.mjs`, `test/github-journey.mjs`, `test/github-publication-journey.mjs` and `test/public-journey.mjs`. Use only local synthetic fixtures. A fixture's success marker does not establish live provider behavior, named assistant-client compatibility or public release. On Linux, Chrome's sandbox needs unprivileged user namespaces; Ubuntu 24.04 and later restrict them through AppArmor, so CI turns that restriction off for the run. Report any timeout, incomplete capture or unconfirmed shutdown alongside the observed results. See [Compatibility](docs/COMPATIBILITY.md) for the recorded scope.
 
 ## Board interface
 
 Module callers can use [openBoard(root)](src/board.ts) with the selected absolute local directory. Supply the board ID and expected saved version for edits, and close the Board when finished. The shared Board handles validation, persistence, recovery and export. The HTTP host authenticates browser requests, and the local browser session provides dedicated review and backup-only export actions.
 
-Use the issue forms for ordinary bugs and feature requests where they are available. Provide versions and reproduction using synthetic data. See [Security](SECURITY.md) before sharing anything sensitive.
+Use the issue forms for ordinary bugs and feature requests where they are available. Provide versions, your system (Windows, or the Linux distribution and version) and reproduction using synthetic data. See [Security](SECURITY.md) before sharing anything sensitive.
 
 [Back to README](README.md)

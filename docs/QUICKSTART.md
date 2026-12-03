@@ -1,42 +1,58 @@
 # Quickstart
 
-Use Windows x64, Node.js **24.22.1**, npm **12.2.2**, and a writable directory on a local NTFS volume outside synchronization folders. Choose one separate empty directory for each new board or restore. Replace the example paths with absolute paths you control.
+**v0.2.0 pre-release · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there.
+
+| System | You need |
+| --- | --- |
+| Windows | Windows x64, Node.js **24.22.1**, npm **12.2.2**, and a writable directory on a local NTFS volume outside synchronization folders. |
+| Linux | Linux x64 with glibc, such as Ubuntu, Debian or Fedora, plus Node.js **24.22.1** and npm **12.2.2**. Use a private folder inside your home folder on a local filesystem. See [Linux notes](#linux-notes). Linux with musl, such as Alpine, is not supported. |
+
+Choose one separate empty directory for each new board or restore. Replace the example paths with absolute paths you control.
 
 ## Prepare the source directory
 
 In the source-package layout, the directory you enter contains `package.json`, `package-lock.json`, `src/`, `web/`, `test/`, `docs/`, `LICENSE` and `THIRD-PARTY-NOTICES.md`. Node, browsers and installed dependencies are external to that archive. Keep the app directory separate from the directory that holds the board.
 
-Open an interactive terminal in your freshly unpacked source directory. Check that your terminal selects the tested Node and npm versions before installing dependencies.
+Open an interactive terminal in your freshly unpacked source directory. Check that your terminal selects the tested Node and npm versions before installing dependencies. The commands are the same in PowerShell and in a Linux shell.
 
-~~~powershell
+~~~sh
 node --version
 npm --version
 ~~~
 
-Use the tools that report `v24.22.1` and `12.2.2`. For a clean install from the corrected source package, run this command in the fresh directory.
+Use the tools that report `v24.22.1` and `12.2.2`. For a clean install from the source package, run this command in the fresh directory.
 
-~~~powershell
+~~~sh
 npm ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
 ~~~
 
-This command uses the package lockfile and can replace an existing `node_modules` directory. The corrected private package passed dependency installation in a fresh extracted directory with the tested tool pair, empty per-run npm configuration files and a fresh cache. See [Compatibility](COMPATIBILITY.md) and the [npm ci documentation](https://docs.npmjs.com/cli/v11/commands/npm-ci/).
+This command uses the package lockfile and can replace an existing `node_modules` directory. npm installs only the keyring binding for your system: the Windows x64 binding on Windows, and the Linux x64 (glibc) binding on Linux. The v0.2.0 source package passed this clean install on Windows with a fresh cache. On Linux, the checks used an npm cache prepared from the same lockfile, because the test PC could not reach the registry from Linux. An install from the registry on Linux is untested. See [Compatibility](COMPATIBILITY.md) and the [npm ci documentation](https://docs.npmjs.com/cli/v11/commands/npm-ci/).
 
-The clean-install check invoked npm’s CLI with process-scoped `--use-system-ca` to use certificates trusted by Windows. When that trust is needed, use the `npm-cli.js` from your selected npm 12.2.2 installation. Replace the example executable paths with yours.
+On Windows, the clean-install check invoked npm’s CLI with process-scoped `--use-system-ca` to use certificates trusted by Windows. When that trust is needed, use the `npm-cli.js` from your selected npm 12.2.2 installation. Replace the example executable paths with yours. This form was not tested on Linux.
 
 ~~~powershell
 & "C:/Tools/node/node.exe" --use-system-ca "C:/Tools/node/node_modules/npm/bin/npm-cli.js" ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
 ~~~
 
-Keep strict certificate verification enabled. Leave global Node, npm and Windows trust settings alone. [Node CLI documentation](https://nodejs.org/docs/latest-v24.x/api/cli.html#--use-system-ca)
+Keep strict certificate verification enabled. Leave global Node, npm and system trust settings alone. [Node CLI documentation](https://nodejs.org/docs/latest-v24.x/api/cli.html#--use-system-ca)
 
 ## Open a board
 
-Developer-operated checks ran the foreground `npm start` workflow on a synthetic board with reused, verified dependencies. They covered saving and reopening, private backup, local public JSON export, restoring into a separate directory and exiting through **Quit**. Use the [first-use checklist](FIRST-USE-CHECKLIST.md) to record your own results. A fresh download of the public v0.1.0 package passed the same clean install. Independent first-user setup remains unverified.
+Developer-operated checks ran the foreground `npm start` workflow on a synthetic board. On Windows they covered saving and reopening, private backup, local public JSON export, restoring into a separate directory and exiting through **Quit**. On Ubuntu 24.04 under WSLg, they covered the sample board, saving and reopening, the HTML, Markdown and JSON downloads, and **Quit**. Use the [first-use checklist](FIRST-USE-CHECKLIST.md) to record your own results. Independent first-user setup remains unverified.
 
 1. In the app directory, start the foreground process with your absolute board path.
 
+   Windows:
+
    ~~~powershell
    npm start -- --root "D:/Boards/MyProject"
+   ~~~
+
+   Linux. Create the board folder first and keep it private:
+
+   ~~~sh
+   mkdir -p ~/boards/my-project && chmod 700 ~/boards/my-project
+   npm start -- --root "$HOME/boards/my-project"
    ~~~
 
 2. Open the printed link manually within two minutes. The full link contains a one-use launch code. Keep it private and out of logs, chats and issue reports. Piped output gives only the origin, and Glance does not launch a browser for you.
@@ -47,11 +63,46 @@ Developer-operated checks ran the foreground `npm start` workflow on a synthetic
 
 Reload the original tab to reuse its local session. If that tab or the initial exchange is lost, stop the host, confirm exit and start a new one. Glance stores its live board in `glance.sqlite` and manages the named SQLite sidecars in the selected board directory.
 
+## Linux notes
+
+**Board folder.** The folder you pass to `--root` must belong to you, and other users must not be able to change it.
+
+- **The rule:**
+  - Group write is allowed only for your own private group, the one named after you with no other members.
+  - Every folder above it must belong to you or to root. If others can write to one, it must be sticky and owned by root, like `/tmp`.
+  - Glance refuses any other folder and shows the fix, such as `chmod g-w,o-w` on the folder it names.
+- **Keep the board private:** run `chmod 700` on the board folder. Glance creates `glance.sqlite` readable only by you.
+- **Copied board files:** a board file you copy in from elsewhere keeps its own mode. Run `chmod 600` on it.
+- **ACLs:** do not give other users write access with ACLs (`setfacl`). Glance checks only the mode bits, which do not show ACL entries. Check a folder with `getfacl`.
+- **Rootless containers:** toolbox, distrobox and Flatpak are not supported. There, folders on the host can appear as owned by `nobody`.
+
+**Filesystems.** The tests used ext4.
+- Use a local Linux filesystem in your home folder.
+- Not supported:
+  - network filesystems;
+  - synchronized folders;
+  - Windows drives seen from WSL, such as `/mnt/c`;
+  - removable drives formatted FAT, exFAT or NTFS.
+
+**GitHub sign-in needs a desktop keyring.**
+- **Where the sign-in is kept:** only in a Secret Service keyring that your session can reach, such as GNOME Keyring or KWallet. Only GNOME Keyring has been tested.
+- **No keyring:** over SSH, on a headless server, or in a session without a keyring, GitHub sign-in is not available, and Glance shows **No desktop keyring can be reached from this session**. It never keeps the sign-in in a file.
+- **A locked keyring:** Glance asks you to unlock it.
+- **Unlocking at login:** a keyring unlocked by a normal desktop login has not been tested. The test runs unlocked it by hand.
+- **KeePassXC and similar:** a keyring that hides its items while locked, such as KeePassXC with a locked database, can make **Disconnect locally** report that cleanup is complete while the database still holds the sign-in. Unlock it before you disconnect.
+
+**Lock folder.**
+- **Where it is:** GitHub connections take a per-user lock in `~/.local/state/kitflint-glance/locks`. Glance creates it readable only by you.
+- **Removing it:** do so only after every Glance process has exited. Removing it while Glance runs lets a second process take the lock too.
+
+**WSL.** WSL is not a supported target. Ubuntu under WSLg was used only for testing, and it is not a real desktop login.
+
 ## Remove Glance
 
 1. Choose **Quit** in each open board and confirm that the foreground process exits.
-2. If a board was connected to GitHub, open it once more and choose **Disconnect locally**, then **Quit**. This removes that board's saved sign-in from Windows Credential Manager. To remove GitHub access entirely, revoke **KitFlint Glance** under **Authorized GitHub Apps** in your GitHub settings.
+2. If a board was connected to GitHub, open it once more and choose **Disconnect locally**, then **Quit**. This removes that board's saved sign-in from Windows Credential Manager, or from the desktop keyring on Linux. To remove GitHub access entirely, revoke **KitFlint Glance** under **Authorized GitHub Apps** in your GitHub settings.
 3. Delete the app directory, including `node_modules`. Glance installs no service, scheduled task or registry entry.
-4. Your boards are separate directories. Keep them, back them up, or delete them yourself.
+4. On Linux, check that no Glance process is left. For example, `pgrep -fa 'src/main.ts|src/mcp-main.ts'` should print nothing. Then delete the lock folder with `rm -r ~/.local/state/kitflint-glance`. To check the keyring, if `secret-tool` is installed, `secret-tool search --all service KitFlint.Glance.GitHub.v1` should find nothing.
+5. Your boards are separate directories. Keep them, back them up, or delete them yourself.
 
 [Back to README](../README.md)

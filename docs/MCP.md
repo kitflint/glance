@@ -4,7 +4,7 @@ A compatible local MCP client can start a stdio connection against a saved board
 
 ## Start a read-only connection
 
-After the dependencies are available, use Node **24.22.1** directly. Put your own absolute executable, script and board paths in the client's command and arguments fields. This is an example command shape for a local stdio client. Each client supplies its own settings format.
+After the dependencies are available, use Node **24.22.1** directly. Put your own absolute executable, script and board paths in the client's command and arguments fields. This is an example command shape for a local stdio client on Windows. Each client supplies its own settings format.
 
 ~~~json
 {
@@ -17,18 +17,31 @@ After the dependencies are available, use Node **24.22.1** directly. Put your ow
 }
 ~~~
 
+On Linux, use the same shape with your own absolute paths:
+
+~~~json
+{
+  "command": "/usr/local/bin/node",
+  "args": [
+    "/home/you/apps/kitflint-glance/src/mcp-main.ts",
+    "--root",
+    "/home/you/boards/my-project"
+  ]
+}
+~~~
+
 From the app directory a developer can also start it with `npm run mcp -- --root "D:/Boards/MyProject"`. The direct executable form keeps npm's script banner out of a client connection. The server uses `stdout` for MCP protocol messages and has no network listener. The default connection uses the restricted reader and performs no repair or file changes.
 
 ## Tested clients
 
-These clients completed a read and a guarded title update on Windows x64 with a synthetic board. Use your own absolute paths.
+These clients completed a read and a guarded title update on Windows x64 with a synthetic board. **No client has been tested on Linux yet.** Use your own absolute paths.
 
 | Client | Tested version | Where to add the server |
 | --- | --- | --- |
 | Claude Desktop | 5.11492.5.0 (x64) | **Settings** → **Developer** → **Edit Config**, add the server under `mcpServers`, then restart Claude Desktop. Approve each tool call when asked. |
-| Claude Code | 2.1.325 | Run `claude mcp add glance -- "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "D:/Boards/MyProject"`, or pass a JSON file with `--mcp-config`. Allow the Glance tools when prompted, or list them with `--allowedTools`. |
+| Claude Code | 2.1.325 on Windows; untested on Linux | Run `claude mcp add glance -- "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "D:/Boards/MyProject"`, or pass a JSON file with `--mcp-config`. On Linux the same command takes Linux paths, for example `claude mcp add glance -- /usr/local/bin/node "$HOME/apps/kitflint-glance/src/mcp-main.ts" --root "$HOME/boards/my-project"`. Allow the Glance tools when prompted, or list them with `--allowedTools`. |
 
-Ask the assistant to call `glance_list_tasks` before reading or editing a task, so that it can find the task ID. Other MCP clients that support local stdio servers may work but have not been tested.
+Ask the assistant to call `glance_list_tasks` before reading or editing a task, so that it can find the task ID. Other MCP clients that support local stdio servers are untested.
 
 ## Seven read tools
 
@@ -58,6 +71,6 @@ The equivalent developer command is `npm run mcp -- --root "D:/Boards/MyProject"
 
 `glance_update_board` takes `boardId`, `expectedVersion` and one operation. It can edit the project, add or edit milestones, workstreams, tasks and criteria, and append evidence. It cannot initialize, import, recover, restore, export or delete a board, record human acceptance, verify evidence, execute commands or mutate GitHub. The response includes the saved board ID, version and timestamp, whether the change committed and any created IDs. A valid no-op retains the saved version.
 
-On a version conflict, read the saved board and decide whether the change still applies. After a lost response, unknown outcome or disconnect, read and compare the saved board before issuing another update. The adapter never retries or replays a change. Cancelling a pending request closes the connection and cannot undo a committed change. Wait for the previous process to exit before starting another connection. The adapter does not reconnect automatically, and forced Windows termination can exit without application cleanup.
+On a version conflict, read the saved board and decide whether the change still applies. After a lost response, unknown outcome or disconnect, read and compare the saved board before issuing another update. The adapter never retries or replays a change. Cancelling a pending request closes the connection and cannot undo a committed change. Wait for the previous process to exit before starting another connection. The adapter does not reconnect automatically, and forced termination, such as Windows ending the process or `kill -9` on Linux, can exit without application cleanup.
 
 [Back to README](../README.md)

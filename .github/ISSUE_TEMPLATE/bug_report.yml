@@ -10,7 +10,7 @@ body:
     id: versions
     attributes:
       label: Versions and environment
-      description: Include Glance, Node.js and Windows versions, plus browser or local MCP client versions if relevant.
+      description: Include the Glance and Node.js versions and your system (Windows version, or Linux distribution and version, and whether it runs in WSL or a container), plus browser, desktop keyring or local MCP client versions if relevant. macOS isn't supported yet.
     validations:
       required: true
   - type: textarea
