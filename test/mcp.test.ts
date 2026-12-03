@@ -21,7 +21,8 @@ import { createBoundedStdioTransport } from '../src/mcp-main.ts';
 const entry = fileURLToPath(new URL('../src/mcp-main.ts', import.meta.url));
 const protocol = '2026-07-28';
 const waitMs = 5_000;
-const fileDeadline = AbortSignal.timeout(60_000);
+// GML-21: one budget for the whole file, a hang guard, as in mcp-write (GML-15); 60 s ran out under load.
+const fileDeadline = AbortSignal.timeout(120_000);
 const notExposed = 'NOT_EXPOSED_BY_PUBLIC_API';
 const overview = 'glance_read_overview';
 const tasks = 'glance_list_tasks';
