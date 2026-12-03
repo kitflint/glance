@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, linkSync, lstatSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync,
+  writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { acquirePosixLock, lockDirectoryFor, posixOwnerHome } from '../src/platform.ts';
-import type { OwnerLock } from '../src/platform.ts';
+import { acquirePosixLock, lockDirectoryFor, posixChainView, posixOwnerHome } from '../src/platform.ts';
+import type { ChainView, OwnerLock } from '../src/platform.ts';
 
 // GML-09: the macOS and Linux single-owner GitHub lock (design 3.4, Fable finding 11, Grok Bot note C).
 
@@ -117,4 +118,104 @@ test('L06 folder and file checks: 0700 folder, 0600 file, user-owned; links, har
   assert.equal(acquirePosixLock(directory, name), 'unavailable', 'symlinked lock file');
   rmSync(file);
   held(acquirePosixLock(directory, name)).close();
+});
+
+/**
+ * Runs `body` in a child process whose `node:fs` and `node:fs/promises` path-opening functions are wrapped (R017 F7).
+ * Each open of the lock file is recorded with whether the lock was held at the time. The named imports in platform.ts
+ * see the wrappers because of `syncBuiltinESMExports`, called before platform.ts is imported.
+ */
+function spiedChild(directory: string, body: string): { held: string[]; before: string[]; result: string } {
+  const code = `import fs from 'node:fs'; import fsp from 'node:fs/promises'; import { syncBuiltinESMExports } from 'node:module';
+const file = ${JSON.stringify(join(directory, name))};
+const seen = { held: [], before: [], result: '' }; let holding = false;
+const note = (fn, target) => { if (String(target) === file) (holding ? seen.held : seen.before).push(fn); };
+for (const fn of ['open', 'openSync', 'readFile', 'readFileSync', 'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync',
+  'createReadStream', 'createWriteStream', 'copyFile', 'copyFileSync', 'truncate', 'truncateSync']) {
+  const real = fs[fn]; fs[fn] = function (target, ...rest) { note(fn, target); if (fn.startsWith('copyFile')) note(fn, rest[0]); return real.call(this, target, ...rest); };
+}
+for (const fn of ['open', 'readFile', 'writeFile', 'appendFile', 'copyFile', 'truncate']) {
+  const real = fsp[fn]; fsp[fn] = function (target, ...rest) { note('promises.' + fn, target); return real.call(this, target, ...rest); };
+}
+syncBuiltinESMExports();
+const { acquirePosixLock } = await import(${JSON.stringify(platformUrl)});
+const directory = ${JSON.stringify(directory)}, name = ${JSON.stringify(name)};
+${body}
+process.stdout.write(JSON.stringify(seen));`;
+  const out = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  return JSON.parse(out.stdout) as { held: string[]; before: string[]; result: string };
+}
+
+test('L07 the lock file is never opened outside SQLite while held, with a negative control (R017 F7)', { skip }, (t) => {
+  const directory = sandbox(t);
+  // Positive run: take, re-check, try again three times, release. Nothing opens the file outside SQLite while held.
+  const clean = spiedChild(directory, `const lock = acquirePosixLock(directory, name); holding = typeof lock === 'object';
+for (let i = 0; i < 3; i += 1) { fs.lstatSync(file); seen.result += acquirePosixLock(directory, name) + ' '; }
+lock.close(); holding = false; seen.result += 'released';`);
+  assert.equal(clean.result, 'busy busy busy released');
+  assert.deepEqual(clean.held, [], 'no open of the lock file outside SQLite while the lock is held');
+  assert.deepEqual(clean.before, ['openSync'], 'only the create before the lock (the spy sees platform.ts named imports)');
+  // Negative control: a module with named imports, like platform.ts, opens and closes the file while the lock is held.
+  // The spy must see it, and closing that handle really drops the lock: another process can then take it.
+  const poke = 'data:text/javascript,' + encodeURIComponent(
+    "import { openSync, closeSync } from 'node:fs'; export function poke(f) { closeSync(openSync(f, 'r')); }");
+  const broken = spiedChild(directory, `const lock = acquirePosixLock(directory, name); holding = typeof lock === 'object';
+const { poke } = await import(${JSON.stringify(poke)}); poke(file);
+const { spawnSync } = await import('node:child_process');
+seen.result = spawnSync(process.execPath, ['--input-type=module', '-e', process.env.KFG_ATTEMPT], { encoding: 'utf8' }).stdout.trim();
+lock.close();`.replace('process.env.KFG_ATTEMPT', JSON.stringify(`import { acquirePosixLock } from ${JSON.stringify(platformUrl)};
+const r = acquirePosixLock(${JSON.stringify(directory)}, ${JSON.stringify(name)});
+process.stdout.write(typeof r === 'object' ? 'acquired' : r); if (typeof r === 'object') r.close();`)));
+  assert.deepEqual(broken.held, ['openSync'], 'the spy records an open made through named imports');
+  assert.equal(broken.result, 'acquired', 'closing an outside handle drops the lock: the danger the rule prevents');
+});
+
+test('L08 a parent of the lock folder that others can write to is refused, and nothing is created (R017 F6)', { skip }, (t) => {
+  const directory = sandbox(t);
+  const state = join(directory, '..');
+  mkdirSync(state);
+  chmodSync(state, 0o777);
+  assert.equal(acquirePosixLock(directory, name), 'unavailable');
+  assert.equal(existsSync(directory), false, 'the lock folder is not created under a shared parent');
+  chmodSync(state, 0o1777);
+  assert.equal(acquirePosixLock(directory, name), 'unavailable', 'sticky but not root-owned is still shared');
+  chmodSync(state, 0o755);
+  held(acquirePosixLock(directory, name)).close();
+});
+
+test('L09 a link in a parent of the lock folder is refused, and nothing is created at its target (R017 F6)', { skip }, (t) => {
+  const directory = sandbox(t);
+  const elsewhere = join(directory, '..', '..', 'elsewhere');
+  mkdirSync(elsewhere, { mode: 0o700 });
+  symlinkSync(elsewhere, join(directory, '..'));
+  assert.equal(acquirePosixLock(directory, name), 'unavailable');
+  assert.deepEqual(readdirSync(elsewhere), [], 'the recursive mkdir no longer follows a link in a parent');
+  // A relative or unnormalized folder is refused before anything is touched.
+  for (const bad of ['relative/locks', directory + '/', directory + '/../locks', directory.replace('/state', '//state')]) {
+    assert.equal(acquirePosixLock(bad, name), 'unavailable', bad);
+  }
+});
+
+test('L10 a parent owned by another user is refused, and nothing is created (R017 F6)', { skip }, (t) => {
+  const directory = sandbox(t);
+  const sandboxRoot = join(directory, '..', '..');
+  const live = posixChainView();
+  const view: ChainView = { ...live, lstat(path) {
+    const info = live.lstat(path);
+    return info && path === sandboxRoot ? { ...info, uid: live.uid + 1 } : info;
+  } };
+  assert.equal(acquirePosixLock(directory, name, { view }), 'unavailable');
+  assert.equal(existsSync(join(directory, '..')), false, 'no folder is made inside a folder another user owns');
+  held(acquirePosixLock(directory, name, { view: live })).close();
+});
+
+test('L11 a lock file replaced between the checks and the SQLite open is refused (R017 F6)', { skip }, (t) => {
+  const directory = sandbox(t);
+  held(acquirePosixLock(directory, name)).close();
+  const file = join(directory, name);
+  // The new file exists before the old one is unlinked, so it cannot reuse the old inode number.
+  const swap = () => { writeFileSync(file + '.new', '', { mode: 0o600 }); renameSync(file + '.new', file); };
+  assert.equal(acquirePosixLock(directory, name, { beforeOpen: swap }), 'unavailable');
+  assert.equal(childAttempt(directory), 'acquired', 'the refused attempt does not keep the lock');
 });

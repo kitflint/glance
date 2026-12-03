@@ -341,16 +341,43 @@ function sqliteErrcode(error: unknown): number | undefined {
 }
 
 /**
- * Takes the lock `name` in `directory`. The folder must be a real 0700 folder owned by the user, and an existing lock
- * file a real 0600 file with one link, owned by the user. Both are checked with lstat, which opens no handle: while
- * the lock is held, the lock file is never opened or closed outside SQLite, because closing any handle on it would
- * drop the POSIX lock. SQLite itself defers closing its own extra handles while a lock is held.
+ * Creates the lock folder one segment at a time (R017 F6): before a missing segment is made, its parent must pass the
+ * POSIX chain rule, so nothing is created through a link or in a folder another user controls. A non-recursive mkdir
+ * never follows a link in its last segment. Afterwards the whole path must pass the same rule.
  */
-export function acquirePosixLock(directory: string, name: string): OwnerLock | LockFailure {
+function ensureLockFolder(directory: string, view: ChainView): boolean {
+  if (!directory.startsWith('/') || posix.normalize(directory) !== directory || directory.endsWith('/')) return false;
+  const segments = directory.slice(1).split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
+  for (let count = 1; count <= segments.length; count += 1) {
+    const path = '/' + segments.slice(0, count).join('/');
+    if (view.lstat(path)) continue;
+    if (!verifyPosixChain(segments.slice(0, count - 1), view).ok) return false;
+    try {
+      mkdirSync(path, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+    }
+  }
+  return verifyPosixChain(segments, view).ok;
+}
+
+/** Test seams for `acquirePosixLock`: the filesystem view for the chain rule, and a hook run just before SQLite opens. */
+export type PosixLockOptions = { view?: ChainView; beforeOpen?: () => void };
+
+/**
+ * Takes the lock `name` in `directory`. Every folder above the lock folder must pass the POSIX chain rule (R017 F6),
+ * the folder must be a real 0700 folder owned by the user, and an existing lock file a real 0600 file with one link,
+ * owned by the user. All are checked with lstat, which opens no handle: while the lock is held, the lock file is never
+ * opened or closed outside SQLite, because closing any handle on it would drop the POSIX lock. SQLite itself defers
+ * closing its own extra handles while a lock is held. Removing the lock folder while Glance runs lets a second process
+ * take the lock too, so the docs say to remove it only after Glance exits (R017 F6).
+ */
+export function acquirePosixLock(directory: string, name: string, options: PosixLockOptions = {}): OwnerLock | LockFailure {
   const uid = process.getuid?.();
   if (uid === undefined || !/^[0-9a-f]{64}\.lock$/.test(name)) return 'unavailable';
   try {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    if (!ensureLockFolder(directory, options.view ?? posixChainView())) return 'unavailable';
     const folder = lstatSync(directory);
     if (!folder.isDirectory() || folder.isSymbolicLink() || folder.uid !== uid || (folder.mode & 0o777) !== 0o700) {
       return 'unavailable';
@@ -369,6 +396,7 @@ export function acquirePosixLock(directory: string, name: string): OwnerLock | L
         existing.nlink !== 1) {
       return 'unavailable';
     }
+    options.beforeOpen?.();
     let db: DatabaseSync;
     try {
       db = new DatabaseSync(file, { timeout: 0 });
@@ -380,6 +408,12 @@ export function acquirePosixLock(directory: string, name: string): OwnerLock | L
     } catch (error) {
       try { db.close(); } catch { /* the connection never held the lock */ }
       return sqliteErrcode(error) === sqliteBusy ? 'busy' : 'unavailable';
+    }
+    // R017 F6: the path must still name the file that was checked; lstat opens no handle, so the lock stays.
+    const after = lstatIfExists(file);
+    if (!after || after.dev !== existing.dev || after.ino !== existing.ino) {
+      db.close();
+      return 'unavailable';
     }
     // The lock is held from here: the file is not opened, read or closed again outside this connection.
     let closed = false;
