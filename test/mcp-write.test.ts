@@ -19,7 +19,8 @@ import type { BoardChange } from '../src/mcp.ts';
 const entry = fileURLToPath(new URL('../src/mcp-main.ts', import.meta.url));
 const protocol = '2026-07-28';
 const waitMs = 5_000;
-const fileDeadline = AbortSignal.timeout(60_000);
+// GML-15: one budget for the whole file, a hang guard; W06 to W14 alone take about 45 s, so 60 s left W14 short under load.
+const fileDeadline = AbortSignal.timeout(120_000);
 const update = 'glance_update_board';
 const readTools = ['glance_read_overview', 'glance_list_tasks', 'glance_read_task', 'glance_list_evidence', 'glance_github_overview', 'glance_github_list', 'glance_github_task'];
 const identity = { name: 'glance-write-test', version: '0.1.0' };
