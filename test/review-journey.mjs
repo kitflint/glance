@@ -1,41 +1,19 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, win32 } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openBoard } from '../src/board.ts';
+import { browserSelection, journeyViewport } from './fixtures/journey-browser.mjs';
 
 const deadline = performance.now() + 115_000;
 const worker = fileURLToPath(new URL('./fixtures/host-worker.ts', import.meta.url));
 const taskTitle = 'Review the isolated task';
 const interruptionNotice = 'The response was lost. Check the saved review history; this submission cannot be confirmed.';
 const hash = (data) => createHash('sha256').update(data).digest('hex');
-
-function localPath(value, kind) {
-  assert(process.platform === 'win32' && typeof value === 'string' && /^[a-z]:[\\/]/i.test(value), 'Required local Windows path');
-  const normalized = win32.normalize(value);
-  const actual = realpathSync.native(normalized);
-  assert.equal(actual.toLowerCase(), normalized.toLowerCase(), 'Expected canonical local path');
-  const stat = lstatSync(actual);
-  assert(kind === 'directory' ? stat.isDirectory() : stat.isFile(), 'Incorrect local path type');
-  return actual;
-}
-
-function browserSelection() {
-  const root = localPath(process.env.KFG_PLAYWRIGHT_ROOT, 'directory');
-  const executablePath = localPath(process.env.KFG_CHROME_EXECUTABLE, 'file');
-  assert.equal(basename(executablePath).toLowerCase(), 'chrome.exe');
-  const entry = localPath(join(root, 'index.mjs'), 'file');
-  for (const [folder, name] of [[root, 'playwright'], [join(dirname(root), 'playwright-core'), 'playwright-core']]) {
-    const pkg = JSON.parse(readFileSync(localPath(join(folder, 'package.json'), 'file'), 'utf8'));
-    assert.equal(pkg.name, name);
-    assert.equal(pkg.version, '1.62.1');
-  }
-  return { executablePath, entry };
-}
 
 function bounded(promise, ms, label) {
   let timer;
@@ -193,7 +171,7 @@ try {
   bootstrap = await bounded(host.ready, 8000, 'Host bootstrap timed out');
   context = await bounded(chromium.launchPersistentContext(join(fixture, 'chrome-profile'), {
     executablePath, chromiumSandbox: true, headless: true, acceptDownloads: true, serviceWorkers: 'block',
-    viewport: { width: 1440, height: 1000 }, timeout: 15_000,
+    viewport: journeyViewport(), timeout: 15_000,
   }), 16_000, 'Browser startup timed out');
   context.setDefaultTimeout(4500);
   await context.route('**/*', (route) => {
@@ -239,6 +217,7 @@ try {
   ({ review } = await showReview(page));
   await draft(review, 'accept');
   const formImage = join(fixture, 'review-form.png');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow');
   await page.screenshot({ path: formImage, animations: 'disabled', timeout: 4500 });
   screenshots.push({ path: formImage, sha256: hash(readFileSync(formImage)) });
   await review.getByRole('checkbox').check();
@@ -255,6 +234,7 @@ try {
   await taskDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('#task-list .pill.review-accepted').waitFor();
   const acceptedImage = join(fixture, 'accepted-board.png');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow');
   await page.screenshot({ path: acceptedImage, animations: 'disabled', timeout: 4500 });
   screenshots.push({ path: acceptedImage, sha256: hash(readFileSync(acceptedImage)) });
   observations.push({ case: 'cancel-keyboard-confirmed-history', revision: accepted.snapshot.revision });

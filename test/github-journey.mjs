@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, win32 } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { browserSelection } from './fixtures/journey-browser.mjs';
 
 const deadline = performance.now() + 85_000;
 const worker = fileURLToPath(new URL('./fixtures/github/host-worker.ts', import.meta.url));
@@ -16,15 +17,6 @@ const wait = (promise, label, timeout = 8000) => {
   });
   return Promise.race([promise, expiry]).finally(() => clearTimeout(timer));
 };
-
-function selectedPath(input, type) {
-  assert(process.platform === 'win32' && typeof input === 'string' && /^[a-z]:[\\/]/i.test(input));
-  const full = win32.normalize(input), actual = realpathSync.native(full);
-  assert.equal(actual.toLowerCase(), full.toLowerCase());
-  const item = lstatSync(actual);
-  assert(type === 'directory' ? item.isDirectory() : item.isFile());
-  return actual;
-}
 
 async function verifiedClosure(exited, origin) {
   assert.deepEqual(await wait(exited, 'Fixture did not exit'), [0, null]);
@@ -183,15 +175,8 @@ async function connected(page, root) {
 }
 
 export async function selectedBrowser() {
-  const root = selectedPath(process.env.KFG_PLAYWRIGHT_ROOT, 'directory');
-  const executablePath = selectedPath(process.env.KFG_CHROME_EXECUTABLE, 'file');
-  assert.equal(basename(executablePath).toLowerCase(), 'chrome.exe');
-  for (const [folder, name] of [[root, 'playwright'], [join(dirname(root), 'playwright-core'), 'playwright-core']]) {
-    const pkg = JSON.parse(readFileSync(selectedPath(join(folder, 'package.json'), 'file'), 'utf8'));
-    assert.equal(pkg.name, name);
-    assert.equal(pkg.version, '1.62.1');
-  }
-  const { chromium } = await import(pathToFileURL(selectedPath(join(root, 'index.mjs'), 'file')).href);
+  const { entry, executablePath } = browserSelection();
+  const { chromium } = await import(pathToFileURL(entry).href);
   return chromium.launch({ executablePath, headless: true, chromiumSandbox: true, timeout: 12000 });
 }
 if (import.meta.main) {

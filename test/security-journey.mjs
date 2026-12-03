@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, win32 } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openBoard } from '../src/board.ts';
+import { browserSelection, journeyViewport } from './fixtures/journey-browser.mjs';
 
 const deadline = performance.now() + 115_000;
 const worker = fileURLToPath(new URL('./fixtures/host-worker.ts', import.meta.url));
@@ -17,28 +18,6 @@ const evidenceTitle = 'Evidence <img alt="glance-fixture" onerror="">';
 const reviewer = 'Reviewer </h4><script type="application/x-glance-fixture">fixture</script>';
 const note = 'Review </article><span data-glance-fixture="note">fixture</span>';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-
-function localPath(value, kind) {
-  assert(process.platform === 'win32' && typeof value === 'string' && /^[a-z]:[\\/]/i.test(value));
-  const normalized = win32.normalize(value);
-  const resolved = realpathSync.native(normalized);
-  assert.equal(resolved.toLowerCase(), normalized.toLowerCase());
-  const stat = lstatSync(resolved);
-  assert(kind === 'directory' ? stat.isDirectory() : stat.isFile());
-  return resolved;
-}
-
-function browserSelection() {
-  const root = localPath(process.env.KFG_PLAYWRIGHT_ROOT, 'directory');
-  const executablePath = localPath(process.env.KFG_CHROME_EXECUTABLE, 'file');
-  assert.equal(basename(executablePath).toLowerCase(), 'chrome.exe');
-  for (const [folder, name] of [[root, 'playwright'], [join(dirname(root), 'playwright-core'), 'playwright-core']]) {
-    const pkg = JSON.parse(readFileSync(localPath(join(folder, 'package.json'), 'file'), 'utf8'));
-    assert.equal(pkg.name, name);
-    assert.equal(pkg.version, '1.62.1');
-  }
-  return { entry: localPath(join(root, 'index.mjs'), 'file'), executablePath };
-}
 
 function bounded(promise, ms, label) {
   let timer;
@@ -205,7 +184,7 @@ try {
   assert.match(launch.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   context = await bounded(chromium.launchPersistentContext(join(fixture, 'chrome-profile'), {
     executablePath, chromiumSandbox: true, headless: true, acceptDownloads: true, serviceWorkers: 'block',
-    viewport: { width: 1440, height: 1000 }, timeout: 15_000,
+    viewport: journeyViewport(), timeout: 15_000,
   }), 16_000, 'Browser startup timed out');
   context.setDefaultTimeout(4500);
   await context.route('**/*', (route) => {
@@ -267,6 +246,7 @@ try {
   assert.deepEqual(stored, initial.snapshot.reviews[0].basis);
   await assertSafeDom(page);
   const image = join(fixture, 'literal-task-and-review.png');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow');
   await page.screenshot({ path: image, animations: 'disabled', timeout: 4500 });
   screenshots.push({ path: image, sha256: hash(readFileSync(image)) });
 
