@@ -1,0 +1,103 @@
+# KitFlint Glance CI (GML-16; rules approved by the owner in GML-03 on 17 November 2026, for this one workflow only):
+# no secrets, a read-only token, no pull_request_target, no live GitHub provider calls and no publishing.
+# Runner labels are checked on the push day. macOS runners are on hold with macOS.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 24.22.1
+  NPM_VERSION: 12.2.2
+  PLAYWRIGHT_CORE_VERSION: 1.62.1
+
+jobs:
+  windows:
+    name: Windows (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Pin npm
+        shell: bash
+        run: |
+          npm install --global "npm@${NPM_VERSION}" --no-audit --no-fund
+          test "$(node --version)" = "v${NODE_VERSION}"
+          test "$(npm --version)" = "${NPM_VERSION}"
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: All test files
+        run: npm run test:all
+
+  linux:
+    name: Linux (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Pin npm
+        run: |
+          npm install --global "npm@${NPM_VERSION}" --no-audit --no-fund
+          test "$(node --version)" = "v${NODE_VERSION}"
+          test "$(npm --version)" = "${NPM_VERSION}"
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test set-up (keyring packages, a folder owned by another account for R07)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends dbus dbus-x11 gnome-keyring
+          sudo mkdir -p /srv/kfg-foreign/Board
+          sudo chown nobody:nogroup /srv/kfg-foreign && sudo chmod 755 /srv/kfg-foreign
+          sudo chown "$(id -u):$(id -g)" /srv/kfg-foreign/Board && chmod 700 /srv/kfg-foreign/Board
+      - name: All test files, no keyring
+        run: env -u DBUS_SESSION_BUS_ADDRESS npm run test:all
+        env:
+          KFG_KEYRING_EXPECT: none
+          KFG_FOREIGN_PARENT_BOARD: /srv/kfg-foreign/Board
+      - name: Native keyring, unlocked
+        run: >-
+          dbus-run-session -- sh -c 'echo ci-only-pass | gnome-keyring-daemon --unlock --components=secrets >/dev/null;
+          node --test test/github-vault.test.ts'
+        env:
+          KFG_KEYRING_EXPECT: secret-service
+      - name: Browser journeys (exact-pinned playwright-core outside the lockfile, O1)
+        run: |
+          # Ubuntu 24.04 and later restrict unprivileged user namespaces, which the Chromium sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          npm install --no-save --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" "playwright-core@${PLAYWRIGHT_CORE_VERSION}"
+          git diff --exit-code package-lock.json
+          export KFG_PLAYWRIGHT_ROOT="$RUNNER_TEMP/pw/node_modules/playwright-core"
+          export KFG_CHROME_EXECUTABLE=/opt/google/chrome/chrome
+          "$KFG_CHROME_EXECUTABLE" --version
+          for journey in journey public-journey review-journey security-journey github-journey github-publication-journey; do
+            echo "::group::$journey"; node "test/$journey.mjs"; echo "::endgroup::"
+          done
+          for journey in review-journey security-journey; do
+            echo "::group::$journey (narrow)"; KFG_JOURNEY_WIDTH=narrow node "test/$journey.mjs"; echo "::endgroup::"
+          done
