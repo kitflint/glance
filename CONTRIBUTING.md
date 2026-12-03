@@ -26,6 +26,8 @@ $env:KFG_CHROME_EXECUTABLE = "C:/Tools/Chrome/chrome.exe"
 node test/journey.mjs
 ~~~
 
+**Test-only tools.** Playwright is the only test-only tool, and it is not in `package.json` or the lockfile. On Linux, CI and Docker install exactly `playwright-core@1.62.1` into a separate folder with `npm install --no-save --ignore-scripts --prefix <folder> playwright-core@1.62.1`, then point `KFG_PLAYWRIGHT_ROOT` at `<folder>/node_modules/playwright-core` and `KFG_CHROME_EXECUTABLE` at Chrome or Chromium (for example `/opt/google/chrome/chrome`). The journeys refuse any other Playwright version. Do not add a test-only tool to the lockfile.
+
 The existing targeted scripts are `test/review-journey.mjs`, `test/security-journey.mjs`, `test/github-journey.mjs`, `test/github-publication-journey.mjs` and `test/public-journey.mjs`. Use only local synthetic fixtures. A fixture's success marker does not establish live provider behavior, named assistant-client compatibility or public release. Report any timeout, incomplete capture or unconfirmed shutdown alongside the observed results. See [Compatibility](docs/COMPATIBILITY.md) for the recorded scope.
 
 ## Board interface
