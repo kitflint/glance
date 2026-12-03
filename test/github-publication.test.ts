@@ -23,7 +23,8 @@ function identity(board: Board) {
   return { boardId: ready.snapshot.boardId, expectedVersion: ready.version };
 }
 async function waitStatus(connection: Connection, operationId: string, expected?: string) {
-  const until = performance.now() + 5000;
+  // GML-17: 10 s per wait; one 5 s wait ran out under full-suite load on Ubuntu 26.04 (each test keeps its 20 s limit).
+  const until = performance.now() + 10_000;
   do {
     const status = connection.status(session, { operationId });
     if (expected ? status.state === expected : terminal.has(status.state)) {
