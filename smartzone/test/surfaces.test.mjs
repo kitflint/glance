@@ -1,0 +1,100 @@
+// The status-line command and the terminal meter, run as the person would run them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ingest } from '../core/ingest.mjs';
+import { present } from '../core/format.mjs';
+import { meterText, jsonText } from '../bin/smartzone.mjs';
+import { tempState } from './helpers.mjs';
+
+const statusLineBin = fileURLToPath(new URL('../bin/statusline.mjs', import.meta.url));
+const sid = '5a3c9e1d-7b2f-4c8a-9d6e-0f1b2c3d4e5f';
+const expires = Math.floor(Date.now() / 1000) + 3000; // 50 minutes left
+const input = (project, over = {}) => ({
+  session_id: sid, cwd: project, workspace: { project_dir: project }, version: '2.1.334', model: { id: 'claude-opus-5-5' },
+  context_window: { context_window_size: 1000000, current_usage: { input_tokens: 10, cache_creation_input_tokens: 790, cache_read_input_tokens: 117200 } },
+  prompt_cache: { ttl: '1h', expires_at: expires, warm: true, recache_tokens_if_cold: 118000 },
+  rate_limits: { seven_day: { used_percentage: 22, resets_at: expires + 86400 } }, ...over,
+});
+
+function run(env, payload) {
+  return spawnSync(process.execPath, [statusLineBin], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env }, timeout: 20000 });
+}
+
+test('the status line prints tokens, bar, state word, the exact countdown and next 1×', (t) => {
+  const { dir, env } = tempState(t);
+  const project = join(dir, 'demo-widget');
+  mkdirSync(project);
+  const r = run(env, input(project));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout.trim(), /^demo-widget {2}118K ▰▰[▰▱]▱▱ Efficient · Warm: (49|50) min left · next 1×$/);
+});
+
+test('when the cache is cold the next message says up to about N×, never a cache read', (t) => {
+  const { dir, env } = tempState(t);
+  const old = Math.floor(Date.now() / 1000) - 60;
+  const r = run(env, input(dir, { prompt_cache: { ttl: '1h', expires_at: old, warm: false, recache_tokens_if_cold: 118000 } }));
+  assert.match(r.stdout, / · Cold · next up to about 40×/);
+  assert.doesNotMatch(r.stdout, /cache read/i);
+});
+
+test('an existing status-line command is kept and shown beside ours', (t) => {
+  const { dir, env } = tempState(t);
+  mkdirSync(join(dir, 'backups'), { mode: 0o700 });
+  const command = `"${process.execPath}" -e "process.stdin.resume();process.stdin.on('end',()=>console.log('THEIRS'))"`;
+  writeFileSync(join(dir, 'backups', 'settings-2026-12-04T01-00-00Z.json'), JSON.stringify({ statusLine: { type: 'command', command } }), { mode: 0o600 });
+  const r = run(env, input(dir));
+  assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}THEIRS$/);
+});
+
+test("SmartZone's own command in the backup is not run again", (t) => {
+  const { dir, env } = tempState(t);
+  mkdirSync(join(dir, 'backups'), { mode: 0o700 });
+  writeFileSync(join(dir, 'backups', 'settings-2026-12-04T01-00-00Z.json'), JSON.stringify({ statusLine: { command: `node ${statusLineBin}` } }), { mode: 0o600 });
+  assert.doesNotMatch(run(env, input(dir)).stdout, /│/);
+});
+
+test('bad input or an unknown format says No reading yet, never 0', (t) => {
+  const { env } = tempState(t);
+  const bad = spawnSync(process.execPath, [statusLineBin], { input: 'not json', encoding: 'utf8', env: { ...process.env, ...env } });
+  assert.equal(bad.stdout.trim(), 'SmartZone: No reading yet');
+  const r = run(env, { session_id: sid, cwd: env.SMARTZONE_STATE_DIR });
+  assert.match(r.stdout, /No reading yet/);
+  assert.doesNotMatch(r.stdout, /\b0K\b/);
+});
+
+test('the meter lists sessions with their lines (Rule of thumb, capped) and the reported plan window only', (t) => {
+  const { dir, env } = tempState(t);
+  writeFileSync(join(dir, 'user.json'), JSON.stringify({ schema: 1, lines: { handoverAt: 300000, overdueAt: 400000 } }), { mode: 0o600 });
+  ingest('statusline', input(join(dir)), { env });
+  const m = meterText(env);
+  assert.equal(m.ok, true);
+  const [first, detail] = m.text.split('\n');
+  assert.match(first, /118K .* Efficient · Warm: \d+ min left · next 1×/);
+  assert.equal(detail, "    hand over at 300K (Rule of thumb) · overdue at 400K, capped to 337K by Claude Code's compaction point · week 22%");
+  assert.doesNotMatch(m.text, /5-hour/);
+});
+
+test('the meter JSON leaves out project and log paths', (t) => {
+  const { dir, env } = tempState(t);
+  ingest('statusline', { ...input(dir), transcript_path: join(dir, 'x.jsonl') }, { env });
+  const records = JSON.parse(jsonText(env).text);
+  assert.equal(records.length, 1);
+  assert.equal('projectRoot' in records[0], false);
+  assert.equal('transcriptPath' in records[0], false);
+});
+
+test('a stale reading is shown as No reading yet with its age', (t) => {
+  const { dir, env } = tempState(t);
+  const base = Date.now() - 5 * 60000;
+  const at = (m) => new Date(base + m * 60000).toISOString();
+  const statusline = input(dir, { prompt_cache: { ttl: '1h', expires_at: Math.floor(base / 1000) + 3600, warm: true } });
+  ingest('statusline', statusline, { env, now: at(0) });
+  ingest('UserPromptSubmit', { session_id: sid, cwd: dir }, { env, now: at(1) });
+  const r = ingest('Stop', { session_id: sid, cwd: dir }, { env, now: at(2) });
+  assert.equal(r.record.state, 'No reading yet');
+  assert.match(present(r.record, { now: base + 5 * 60000 }).text, /No reading yet \(last reading 5 min old\)/);
+});

@@ -1,0 +1,15 @@
+{
+ "kind": "PostToolUse",
+ "receivedAt": "2026-12-02T05:36:57.329Z",
+ "synthetic": "stripped from GML-S01; ids and paths replaced",
+ "input": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "C:\\Synthetic\\claude-logs\\00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "C:\\Synthetic\\s01-project",
+  "hook_event_name": "PostToolUse",
+  "prompt_id": "00000000-0000-4000-8000-000000000005",
+  "agent_id": "a000000000006",
+  "agent_type": "helper",
+  "tool_name": "other"
+ }
+}

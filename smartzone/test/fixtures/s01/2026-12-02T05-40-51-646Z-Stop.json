@@ -1,0 +1,14 @@
+{
+ "kind": "Stop",
+ "receivedAt": "2026-12-02T05:40:51.657Z",
+ "synthetic": "stripped from GML-S01; ids and paths replaced",
+ "input": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "C:\\Synthetic\\claude-logs\\00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "C:\\Synthetic\\s01-project",
+  "hook_event_name": "Stop",
+  "prompt_id": "00000000-0000-4000-8000-000000000020",
+  "stop_hook_active": true,
+  "background_tasks": []
+ }
+}

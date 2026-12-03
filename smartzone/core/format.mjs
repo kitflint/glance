@@ -1,0 +1,61 @@
+// The words on screen (contract sections 12 and 13). Cost and cache warmth come first; a fixed token line always says
+// Rule of thumb; an unknown value is "No reading yet", never zero; the cold cost is re-caching, never a cache read.
+import { cacheLine, cacheState } from './cache.mjs';
+import { nextMessage } from './cost.mjs';
+import { fill, noReading } from './limits.mjs';
+import { isStale } from './record.mjs';
+import { modelProfile } from './profiles.mjs';
+
+const k = (tokens) => `${Math.round(tokens / 1000)}K`;
+const ttlKey = (seconds) => (seconds === 3600 ? '1h' : seconds === 300 ? '5m' : undefined);
+
+export function bar(fraction, cells = 5) {
+  const on = Math.max(0, Math.min(cells, Math.round(fraction * cells)));
+  return '▰'.repeat(on) + '▱'.repeat(cells - on);
+}
+
+const ageOf = (iso, now) => {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60000);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
+};
+
+/** Everything both surfaces show for one record. */
+export function present(record, { now = Date.now(), coolingMinutes = 10, profiles, sharedPrefix = null, sharedPrefixUsable = false } = {}) {
+  const cache = cacheState(record.cache, now, coolingMinutes);
+  const project = record.projectName ?? 'session';
+  const usable = record.state !== noReading && record.tokens && record.limits?.compactAt;
+  if (!usable) {
+    let why = noReading;
+    if (record.tokens && isStale(record) && record.cache?.lastRequestAt) why += ` (last reading ${ageOf(record.cache.lastRequestAt, now)} old)`;
+    return { project, text: `${project}  ${why} · ${cacheLine(cache)}`, cache, known: false };
+  }
+  const model = profiles ? modelProfile(profiles, record.model) : undefined;
+  const next = nextMessage({
+    state: cache.state, context: record.tokens.context, recache: record.cache.recacheTokensIfCold,
+    ttl: ttlKey(record.cache.ttlSeconds), model, sharedPrefix, sharedPrefixUsable,
+  });
+  const parts = [`${project}  ${k(record.tokens.context)} ${bar(fill(record.tokens.context, record.limits.compactAt))} ${record.state}`, cacheLine(cache)];
+  if (next) parts.push(`next ${next.text}`);
+  return { project, text: parts.join(' · '), cache, next, known: true };
+}
+
+/** The lines and where they come from, for the meter's detail line. */
+export function linesText(record) {
+  if (!record.lines) return '';
+  const { handoverAt, overdueAt } = record.lines;
+  const describe = (line) => {
+    if (line.source === 'rule-of-thumb') return `${k(line.value)} (Rule of thumb)`;
+    if (line.source === 'calculated') return `${k(line.value)} (calculated)`;
+    const by = line.cappedBy === 'compactAt' ? "Claude Code's compaction point" : 'the overdue line';
+    return line.asked ? `${k(line.asked)}, capped to ${k(line.value)} by ${by}` : `${k(line.value)}, from ${by}`;
+  };
+  return `hand over at ${describe(handoverAt)} · overdue at ${describe(overdueAt)}`;
+}
+
+/** Plan limits show only the windows the tool reports; a missing window is hidden, never 0% (rule 9). */
+export function planText(record) {
+  const parts = [];
+  if (typeof record.planLimits?.fiveHourPct === 'number') parts.push(`5-hour ${record.planLimits.fiveHourPct}%`);
+  if (typeof record.planLimits?.sevenDayPct === 'number') parts.push(`week ${record.planLimits.sevenDayPct}%`);
+  return parts.join(' · ');
+}

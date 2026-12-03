@@ -1,0 +1,49 @@
+{
+ "schema": 1,
+ "note": "Shipped with the tool; no network access updates it (decision C7). Prices are added in GML-S14; dollars are off (C6).",
+ "tools": {
+  "claude-code": {
+   "autoCompact": {
+    "windowTokens": { "value": 400000, "source": "measured: /context on the owner's test machine, Claude Code 2.1.334 (GML-S01)", "checkedOn": "2026-12-02" },
+    "bufferTokens": { "value": 33000, "source": "measured: /context on the owner's test machine, Claude Code 2.1.334 (GML-S01); not yet confirmed on a 200K model", "checkedOn": "2026-12-02" },
+    "testedVersions": ["2.1.334"]
+   },
+   "handoverReserveTokens": { "value": 30000, "source": "SmartZone contract section 2", "checkedOn": "2026-12-02" },
+   "sharedPrefixTokens": { "value": null, "source": "measured per machine; see contract 9.2", "checkedOn": null }
+  }
+ },
+ "models": [
+  {
+   "match": "^claude-opus-5-5",
+   "family": "Opus 5.5",
+   "windowTokens": { "value": null, "source": "taken from the status line", "checkedOn": null },
+   "cacheWriteMult": { "value": { "5m": 1.25, "1h": 2.0 }, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "cacheReadMult": { "value": 0.05, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "priceSteps": { "value": [], "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" }
+  },
+  {
+   "match": "^claude-sonnet-5-5",
+   "family": "Sonnet 5.5",
+   "windowTokens": { "value": null, "source": "taken from the status line", "checkedOn": null },
+   "cacheWriteMult": { "value": { "5m": 1.25, "1h": 2.0 }, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "cacheReadMult": { "value": 0.05, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "priceSteps": { "value": [], "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" }
+  },
+  {
+   "match": "^claude-fable-5-2",
+   "family": "Fable 5.2",
+   "windowTokens": { "value": null, "source": "taken from the status line", "checkedOn": null },
+   "cacheWriteMult": { "value": { "5m": 1.25, "1h": 2.0 }, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "cacheReadMult": { "value": 0.025, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "priceSteps": { "value": [], "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" }
+  },
+  {
+   "match": "^claude-haiku-5-5",
+   "family": "Haiku 5.5",
+   "windowTokens": { "value": 1000000, "source": "measured: status line context_window_size on the owner's test machine, Claude Code 2.1.334 (GML-S01)", "checkedOn": "2026-12-02" },
+   "cacheWriteMult": { "value": { "5m": 1.25, "1h": 2.0 }, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "cacheReadMult": { "value": 0.1, "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" },
+   "priceSteps": { "value": [{ "aboveTokens": 100000, "inputMult": 5 }], "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching", "checkedOn": "2026-12-02" }
+  }
+ ]
+}

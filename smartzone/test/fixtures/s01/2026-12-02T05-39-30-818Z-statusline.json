@@ -1,0 +1,56 @@
+{
+ "kind": "statusline",
+ "receivedAt": "2026-12-02T05:39:30.883Z",
+ "synthetic": "stripped from GML-S01; ids and paths replaced",
+ "input": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "C:\\Synthetic\\claude-logs\\00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "C:\\Synthetic\\s01-project",
+  "prompt_id": "00000000-0000-4000-8000-000000000017",
+  "model": {
+   "id": "claude-haiku-5-5"
+  },
+  "version": "2.1.334",
+  "exceeds_200k_tokens": false,
+  "fast_mode": false,
+  "context_window": {
+   "total_input_tokens": 52367,
+   "total_output_tokens": 64,
+   "context_window_size": 1000000,
+   "current_usage": {
+    "input_tokens": 2,
+    "output_tokens": 64,
+    "cache_creation_input_tokens": 250,
+    "cache_read_input_tokens": 52115
+   },
+   "used_percentage": 5,
+   "remaining_percentage": 95
+  },
+  "rate_limits": {
+   "seven_day": {
+    "used_percentage": 22,
+    "resets_at": 1796641200
+   }
+  },
+  "prompt_cache": {
+   "warm": true,
+   "caching_observed": true,
+   "expires_at": 1796193563,
+   "requests": 13,
+   "misses": 1,
+   "expected_rebuilds": 0,
+   "hit_ratio": 0.9371077081425162,
+   "cache_write_tokens": 41032,
+   "miss_recache_tokens": 19467,
+   "last_miss_at": 1796189767,
+   "last_miss_cause": null,
+   "miss_causes": {},
+   "recache_tokens_if_cold": 52367,
+   "ttl": "1h"
+  },
+  "workspace": {
+   "current_dir": "C:\\Synthetic\\s01-project",
+   "project_dir": "C:\\Synthetic\\s01-project"
+  }
+ }
+}

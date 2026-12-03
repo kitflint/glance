@@ -1,0 +1,34 @@
+{
+ "kind": "statusline",
+ "receivedAt": "2026-12-02T05:35:27.388Z",
+ "synthetic": "stripped from GML-S01; ids and paths replaced",
+ "input": {
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "C:\\Synthetic\\claude-logs\\00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "C:\\Synthetic\\s01-project",
+  "model": {
+   "id": "claude-haiku-5-5"
+  },
+  "version": "2.1.334",
+  "exceeds_200k_tokens": false,
+  "fast_mode": false,
+  "context_window": {
+   "total_input_tokens": 0,
+   "total_output_tokens": 0,
+   "context_window_size": 1000000,
+   "current_usage": null,
+   "used_percentage": null,
+   "remaining_percentage": null
+  },
+  "rate_limits": {
+   "seven_day": {
+    "used_percentage": 21,
+    "resets_at": 1796641200
+   }
+  },
+  "workspace": {
+   "current_dir": "C:\\Synthetic\\s01-project",
+   "project_dir": "C:\\Synthetic\\s01-project"
+  }
+ }
+}

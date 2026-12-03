@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 test/board.test.ts test/store.test.ts test/host.test.ts",
     "test:all": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "test:smartzone": "node --test --test-concurrency=1 \"smartzone/test/*.test.mjs\"",
     "journey": "node test/journey.mjs",
     "start": "node src/main.ts",
     "mcp": "node src/mcp-main.ts"
