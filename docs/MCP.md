@@ -4,6 +4,14 @@ A compatible local MCP client can start a stdio connection against a saved board
 
 ## Start a read-only connection
 
+The quickest way is the connection helper. It prints the exact Claude Code command and the Claude Desktop JSON for your board, with the real paths of your Node executable, Glance and the board filled in. It writes nothing, so you stay in charge of your assistant's settings:
+
+~~~powershell
+& "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-setup.ts" --root "D:/Boards/MyProject"
+~~~
+
+On Linux: `/usr/local/bin/node "$HOME/apps/kitflint-glance/src/mcp-setup.ts" --root "$HOME/boards/my-project"`. Add `--allow-writes` at the end only if you want the printed lines to grant write access (see below). Run it with the Node you will connect with, because that executable's path goes into the lines. The shapes below are the same lines written by hand.
+
 After the dependencies are available, use Node **24.22.1** directly. Put your own absolute executable, script and board paths in the client's command and arguments fields. This is an example command shape for a local stdio client on Windows. Each client supplies its own settings format.
 
 ~~~json

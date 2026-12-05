@@ -12,7 +12,8 @@
     "test:smartzone": "node --test --test-concurrency=1 \"smartzone/test/*.test.mjs\"",
     "journey": "node test/journey.mjs",
     "start": "node src/main.ts",
-    "mcp": "node src/mcp-main.ts"
+    "mcp": "node src/mcp-main.ts",
+    "mcp-setup": "node src/mcp-setup.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
