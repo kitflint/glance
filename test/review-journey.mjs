@@ -228,7 +228,8 @@ try {
   assert.equal(accepted.snapshot.reviews[0].scope, 'Scope accept');
   const acceptedPill = taskDialog(page).locator('.pill.review-accepted');
   await acceptedPill.waitFor();
-  assert.equal(await acceptedPill.textContent(), 'Accepted for stated scope');
+  assert.equal(await acceptedPill.textContent(), 'Accepted');
+  assert.equal(await acceptedPill.getAttribute('title'), 'A person accepted this work for the scope written in their review. It is not a test result.');
   await taskDialog(page).getByText('Review history (1)', { exact: true }).click();
   await taskDialog(page).getByText('Draft note accept', { exact: true }).waitFor();
   await taskDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
@@ -255,7 +256,17 @@ try {
   await review.waitFor({ state: 'hidden' });
   const stalePill = taskDialog(page).locator('.pill.review-stale');
   await stalePill.waitFor();
-  assert.equal(await stalePill.textContent(), 'Stale review');
+  assert.equal(await stalePill.textContent(), 'Review out of date');
+  assert.match(await stalePill.getAttribute('title'), /changed after the review, so it needs reviewing again\.$/);
+  await taskDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
+  stage = 'GML-U08: the word list opens from the keyboard and explains each label';
+  const terms = page.locator('#terms');
+  await terms.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await terms.evaluate((element) => element.open), true);
+  await terms.getByText('Tasks that must be finished before this one.', { exact: true }).waitFor();
+  await terms.getByText('This task has no GitHub issue; it lives only on this board.', { exact: true }).waitFor();
+  await page.keyboard.press('Enter');
   assert.equal(reviewHistoryCount(await readSaved(page)), 2);
   observations.push({ case: 'conflict-and-stale', revision: edited.snapshot.revision });
 

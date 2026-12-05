@@ -217,10 +217,34 @@ function pill(value) {
   return node('span', 'pill ' + (statusStyle[value] ?? ''), value);
 }
 
+// GML-U08: plain words on the board page, each with a one-line explanation (hover title and the "What these words
+// mean" list). Meanings are unchanged; exports and the public report keep their own wording.
 const reviewLabels = {
-  unreviewed: 'Unreviewed', accepted: 'Accepted for stated scope',
-  'changes-requested': 'Changes requested', stale: 'Stale review',
+  unreviewed: 'Not reviewed', accepted: 'Accepted',
+  'changes-requested': 'Changes requested', stale: 'Review out of date',
 };
+const reviewExplanations = {
+  unreviewed: 'No person has reviewed this task yet.',
+  accepted: 'A person accepted this work for the scope written in their review. It is not a test result.',
+  'changes-requested': 'A reviewer asked for changes before accepting.',
+  stale: 'The task, its evidence or a task it depends on changed after the review, so it needs reviewing again.',
+};
+const termExplanations = [
+  ['Open', 'Tasks without a current acceptance.'],
+  ['Accepted', reviewExplanations.accepted],
+  ['Review out of date', reviewExplanations.stale],
+  ['Changes requested', reviewExplanations['changes-requested']],
+  ['Not reviewed', reviewExplanations.unreviewed],
+  ['Not linked to GitHub', 'This task has no GitHub issue; it lives only on this board.'],
+  ['Criteria', 'What must be true before the task counts as done.'],
+  ['Prerequisites', 'Tasks that must be finished before this one.'],
+];
+const termText = Object.fromEntries(termExplanations);
+
+function explained(element, text) {
+  if (text) element.title = text;
+  return element;
+}
 
 function reviewState(taskId, state = confirmed) {
   return state.report.taskReviews.find((item) => item.taskId === taskId)?.state ?? 'unreviewed';
@@ -228,7 +252,7 @@ function reviewState(taskId, state = confirmed) {
 
 function reviewPill(taskId) {
   const state = reviewState(taskId);
-  return node('span', 'pill review-' + state, reviewLabels[state]);
+  return explained(node('span', 'pill review-' + state, reviewLabels[state]), reviewExplanations[state]);
 }
 
 function when(value) {
@@ -249,7 +273,7 @@ function githubChip(task) {
   if (!github) return null;
   const mapping = github.issues?.find((item) => item.localTaskId === task.id);
   if (mapping) return node('span', 'pill github-chip linked', 'GitHub issue #' + mapping.number);
-  return github.repository ? node('span', 'pill github-chip', 'Local only') : null;
+  return github.repository ? explained(node('span', 'pill github-chip', 'Not linked to GitHub'), termText['Not linked to GitHub']) : null;
 }
 
 function taskLink(task, prefix = 'task') {
@@ -395,12 +419,12 @@ function renderBoard() {
   id('project-stage').textContent = 'Stage: ' + snapshot.project.stage;
   id('project-goal').textContent = snapshot.project.goal;
   const counts = [
-    ['Open', report.counts.open], ['Accepted for stated scope', report.acceptance.accepted],
-    ['Stale reviews', report.acceptance.stale], ['Changes requested', report.acceptance.changesRequested],
+    ['Open', report.counts.open], ['Accepted', report.acceptance.accepted],
+    ['Reviews out of date', report.acceptance.stale], ['Changes requested', report.acceptance.changesRequested],
     ['In progress', report.counts.inProgress], ['Blocked', report.counts.blocked], ['Needs review', report.counts.needsReview],
   ];
   id('summary').replaceChildren(...counts.map(([label, value]) => node('article', 'stat',
-    node('b', '', String(value)), node('span', '', label),
+    node('b', '', String(value)), explained(node('span', '', label), termText[label === 'Reviews out of date' ? 'Review out of date' : label] ?? ''),
   )));
   const focused = snapshot.tasks.find((task) => task.id === report.focusTaskId);
   id('focus-content').replaceChildren(focused ? taskLink(focused, 'focus') : node('p', 'muted', 'No focus task selected.'),
@@ -485,10 +509,10 @@ function renderDetail() {
       button('Edit task', (event) => openEditor('task.edit', task.id, event.currentTarget), '', 'edit-' + task.id)),
     task.description ? node('p', 'preserve', task.description) : node('p', 'muted', 'No description recorded.'),
     node('dl', 'detail-grid', ...metadata.map(([label, value]) => node('div', '', node('dt', '', label), node('dd', '', value)))),
-    node('section', '', node('h3', '', 'Criteria'), task.criteria.length ? criterionList : node('p', 'muted', 'No criteria recorded.'),
+    node('section', '', node('h3', '', 'Criteria'), node('p', 'muted term-note', termText.Criteria), task.criteria.length ? criterionList : node('p', 'muted', 'No criteria recorded.'),
       node('div', 'actions', button('Add criterion', (event) => openEditor('criterion.add', task.id, event.currentTarget), '', 'criterion-' + task.id))),
     node('section', '', node('h3', '', 'Blockers'), listText(task.blockers, 'No blockers recorded.')),
-    node('section', '', node('h3', '', 'Prerequisites'), connectedTasks(task.prerequisites, 'No prerequisites.')),
+    node('section', '', node('h3', '', 'Prerequisites'), node('p', 'muted term-note', termText.Prerequisites), connectedTasks(task.prerequisites, 'No prerequisites.')),
     node('section', '', node('h3', '', 'Depends on this task'), connectedTasks(blockedBy, 'No tasks depend directly on this task.')),
     node('section', '', node('h3', '', 'Evidence'),
       node('div', 'actions', button('Add evidence to this task', (event) => openEditor('evidence.add', task.id, event.currentTarget),
@@ -753,7 +777,7 @@ function specification(kind, target, state) {
         choice('priority', 'Priority', ['P0', 'P1', 'P2']),
         references('milestoneId', 'Milestone', snapshot.milestones, 'Unassigned'),
         references('workstreamId', 'Workstream', snapshot.workstreams, 'Unassigned'),
-        many('prerequisites', 'Prerequisites', snapshot.tasks.filter((item) => item.id !== target)),
+        many('prerequisites', 'Prerequisites (tasks to finish first)', snapshot.tasks.filter((item) => item.id !== target)),
         textField('blockers', 'Blockers', 1000, { listLimit: 20, item: 'Blocker' }),
         evidenceRefs,
       ] };
@@ -2496,6 +2520,7 @@ for (const [element, kind] of [
 ]) {
   id(element).addEventListener('click', (event) => openEditor(kind, null, event.currentTarget));
 }
+id('term-list').replaceChildren(...termExplanations.map(([term, text]) => node('div', '', node('dt', '', term), node('dd', '', text))));
 id('close-detail').addEventListener('click', () => closeDetail());
 id('detail-dialog').addEventListener('cancel', (event) => {
   event.preventDefault();

@@ -11,7 +11,7 @@
 > [!IMPORTANT]
 > **v0.2.0 pre-release · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there. Tested on Windows 11, and on Linux in Ubuntu 24.04, Ubuntu 26.04 and Fedora 45 containers and Ubuntu 24.04 under WSLg, with Node.js 24.22.1 and npm 12.2.2. No Linux desktop install has been tested yet.
 
-![The Glance board: summary counts, current focus with next actions, milestones, workstreams and task cards showing status, review state and whether each task is local only or linked to a GitHub issue.](docs/images/glance-board.png)
+![The Glance board: summary counts, current focus with next actions, milestones, workstreams and task cards showing status, review state and whether each task is linked to a GitHub issue.](docs/images/glance-board.png)
 
 <sub>The Glance board, captured from the real v0.1.0 app with the editable sample and two example GitHub issues. All data is synthetic.</sub>
 

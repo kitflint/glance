@@ -10,7 +10,7 @@ Use one blank copy per participant. Run three separate sessions with independent
 
 ## Before explanation
 
-Ask the participant to describe what they see in their own words. Record what they identify as the project stage, a blocker and the next action. Ask what “accepted for stated scope” means and what would tell them the project was released. Record their answers before explaining the labels.
+Ask the participant to describe what they see in their own words. Record what they identify as the project stage, a blocker and the next action. Ask what “Accepted” means (a person accepted the work for the scope written in their review; it is not a test result) and what would tell them the project was released. Record their answers before explaining the labels.
 
 | Observation | Participant’s answer |
 | --- | --- |
