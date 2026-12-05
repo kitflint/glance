@@ -2553,8 +2553,34 @@ async function connectSession() {
     accessPanel('Restart the local host and use its new launch link. The previous exchange cannot be repeated.');
     return;
   }
-  if (token) await refreshBoard();
-  else accessPanel();
+  if (token) {
+    await refreshBoard();
+    startSessionsStrip();
+  } else accessPanel();
+}
+
+// GML-S04: the Sessions strip under the header. It reads /api/sessions on the same private connection, and its only
+// write is a handover request. If the strip cannot load, the board works exactly as before.
+async function sessionsCall(route, body) {
+  const headers = { Authorization: 'Bearer ' + token };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(route, {
+    method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body),
+    headers, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000),
+  });
+  const payload = await response.json();
+  if (response.status === 401) throw new Error('session ended');
+  return payload?.error?.message ? { ok: false, message: payload.error.message } : payload;
+}
+
+function startSessionsStrip() {
+  const root = id('sessions');
+  if (!root || root.dataset.mounted) return;
+  root.dataset.mounted = '1';
+  import('/sessions-strip.js').then(({ mountStrip }) => mountStrip(root, {
+    load: () => sessionsCall('/api/sessions'),
+    ask: (sessionId) => sessionsCall(`/api/sessions/${encodeURIComponent(sessionId)}/request`, { kind: 'handover' }),
+  })).catch(() => { root.hidden = true; });
 }
 
 void connectSession();

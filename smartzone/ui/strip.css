@@ -1,0 +1,32 @@
+/* GML-S04: the Sessions strip. The state is always a word; colour only adds to it. Bar widths are set by the script
+   through the CSS object model, so no inline style is needed. */
+.sessions { margin-block: 12px 0; }
+.sessions[hidden], .session-tiles[hidden] { display: none; }
+.sessions-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .9rem; }
+.sessions-title { font-size: 1rem; margin: 0; }
+.sessions-summary { margin: 0; color: var(--muted); flex: 1 1 12rem; }
+.sessions-toggle { padding: .2rem .7rem; }
+.session-tiles { display: flex; gap: 10px; list-style: none; margin: 8px 0 0; padding: 0 0 6px; overflow-x: auto; }
+.session-tile { flex: 0 0 15.5rem; display: grid; gap: 6px; align-content: start; }
+.session-card { background: var(--white); border: 1px solid var(--line); border-inline-start: 5px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+.session-card p, .session-card h3 { margin: 0; }
+.session-name { font-size: .98rem; }
+.session-tool, .session-cache, .session-size, .session-mark-label, .session-life { color: var(--muted); font-size: .86rem; }
+.session-state { font-weight: 700; margin-block: 2px !important; }
+.session-bar { position: relative; height: 8px; border-radius: 4px; background: #e5e5e5; margin-block: 5px 2px; }
+.session-fill { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 4px; background: #404040; }
+.session-mark { position: absolute; inset-block: -3px; width: 2px; background: var(--ink); }
+.state-getting-expensive .session-card { border-inline-start-color: #b7791f; }
+.state-hand-over .session-card, .attention-leaving .session-card { border-inline-start-color: var(--amber); border-color: var(--amber); }
+.state-overdue .session-card, .attention-cold .session-card { border-inline-start-color: #a63232; border-color: #a63232; }
+.quiet .session-card, .ended .session-card { opacity: .78; }
+.session-popup { background: var(--white); border: 1px solid var(--control); border-radius: 10px; padding: 9px 11px; font-size: .9rem; }
+.popup-leaving { border-color: var(--amber); }
+.popup-cold { border-color: #a63232; }
+.session-popup p { margin: 0 0 6px; }
+.session-popup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.session-popup-button { padding: .25rem .6rem; }
+@media (max-width: 640px) {
+  .session-tile { flex-basis: 82vw; }
+  .session-popup { width: 100%; box-sizing: border-box; }
+}

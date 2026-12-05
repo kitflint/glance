@@ -1,0 +1,6 @@
+/* `smartzone --ui`: the page around the shared strip. The colours match Glance's. */
+:root { color-scheme: light; --ink: #171717; --muted: #525252; --canvas: #fafafa; --white: #fff; --line: #d4d4d4; --control: #858585; --amber: #805400; }
+body { margin: 0; padding: 16px; color: var(--ink); background: var(--canvas); font: 16px/1.45 system-ui, sans-serif; }
+button { font: inherit; border: 1px solid var(--control); border-radius: 9px; background: var(--white); cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+#ui-notice { color: var(--muted); }

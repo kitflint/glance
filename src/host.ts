@@ -12,6 +12,7 @@ import type { GithubAppConfig } from './github-config.ts';
 import { createGithubConnection, githubErrorResponse, githubHttpStatus, githubOverview } from './github.ts';
 import { bindingRootFor, isWindows } from './platform.ts';
 import type { GithubDependencies } from './github.ts';
+import { requestHandover, sessionsView } from '../smartzone/ui/view.mjs';
 
 const bindAddress = '127.0.0.1';
 const launchLifetime = 120_000;
@@ -27,7 +28,12 @@ const publicFiles = [
   ['/', 'index.html', 'text/html; charset=utf-8'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+  ['/sessions-strip.js', '../smartzone/ui/strip.js', 'text/javascript; charset=utf-8'],
+  ['/sessions-strip.css', '../smartzone/ui/strip.css', 'text/css; charset=utf-8'],
 ] as const;
+
+// GML-S04: the Sessions strip. A handover request is the strip's only write (contract section 12).
+const sessionRequestPath = /^\/api\/sessions\/([0-9a-f-]{8,64})\/request$/;
 
 const githubRoutes = new Map([
   ['/api/github/overview', 'overview'], ['/api/github/start', 'start'], ['/api/github/status', 'status'],
@@ -47,7 +53,7 @@ const apiMethods = new Map<string, 'GET' | 'POST'>([
   ['/api/session', 'POST'], ['/api/board', 'GET'], ['/api/initialize', 'POST'],
   ['/api/change', 'POST'], ['/api/review', 'POST'], ['/api/export', 'POST'], ['/api/backup', 'POST'],
   ['/api/public-report', 'POST'],
-  ['/api/recovery', 'GET'], ['/api/quit', 'POST'],
+  ['/api/recovery', 'GET'], ['/api/quit', 'POST'], ['/api/sessions', 'GET'],
   ...[...githubRoutes.keys()].map((route) => [route, 'POST'] as const),
 ]);
 
@@ -144,7 +150,9 @@ function readJson(req: IncomingMessage, limit: number): Promise<Body> {
 
 export async function startHost(root: string, options?: {
   githubConfig?: GithubAppConfig | null; githubDependencies?: GithubDependencies;
+  smartzoneEnv?: NodeJS.ProcessEnv;
 }): Promise<Host> {
+  const smartzoneEnv = options?.smartzoneEnv ?? process.env;
   const assets = new Map<string, { bytes: Buffer; type: string }>(await Promise.all(publicFiles.map(async ([route, name, type]) =>
     [route, { bytes: await readFile(new URL('../web/' + name, import.meta.url)), type }] as const,
   )));
@@ -308,7 +316,8 @@ export async function startHost(root: string, options?: {
   async function route(req: IncomingMessage, res: ServerResponse, expectation: 'continue' | 'unsupported' | undefined) {
     const path = req.url ?? '';
     const asset = assets.get(path);
-    const method = asset ? 'GET' : apiMethods.get(path);
+    const sessionRequest = sessionRequestPath.exec(path);
+    const method = asset ? 'GET' : apiMethods.get(path) ?? (sessionRequest ? 'POST' : undefined);
     function reject(status: number, name: string, message: string) {
       closeResponse(req, res);
       refuse(res, status, name, message);
@@ -347,7 +356,8 @@ export async function startHost(root: string, options?: {
       return;
     }
     if (method === 'GET') {
-      if (path === '/api/board') sendBoard(res, recoveryFailure ?? board.read());
+      if (path === '/api/sessions') reply(res, 200, sessionsView({ env: smartzoneEnv }));
+      else if (path === '/api/board') sendBoard(res, recoveryFailure ?? board.read());
       else sendBoard(res, board.recoverySnapshot());
       return;
     }
@@ -404,6 +414,15 @@ export async function startHost(root: string, options?: {
       res.setHeader('Connection', 'close');
       beginStop();
       reply(res, 202, { ok: true, state: 'stopping' });
+      return;
+    }
+    if (sessionRequest) {
+      if (!objectWith(body.value, 'kind') || body.value.kind !== 'handover') {
+        reject(400, 'INVALID_INPUT', 'Send only {"kind":"handover"}.');
+        return;
+      }
+      const result = requestHandover({ env: smartzoneEnv, sessionId: sessionRequest[1] });
+      reply(res, result.ok ? 200 : result.status, result);
       return;
     }
     const githubMethod = githubRoutes.get(path as GithubRoute['key']);

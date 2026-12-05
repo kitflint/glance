@@ -3,6 +3,7 @@
 //   smartzone            print once
 //   smartzone --watch    redraw every 2 seconds until Ctrl+C
 //   smartzone --json     the records, without project or log paths
+//   smartzone --ui       the Sessions strip on a private loopback page (127.0.0.1, one-use link)
 // It only reads the state folder, after its privacy check. It starts no process and makes no network call.
 import { listRecords } from '../core/ingest.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
@@ -86,7 +87,11 @@ if (isMain) {
     process.stdout.write(`${r.message}\n`);
     process.exit(r.ok ? 0 : 1);
   }
-  if (args.has('--json')) {
+  if (args.has('--ui')) {
+    const { startUi } = await import('../ui/server.mjs');
+    const ui = await startUi();
+    process.stdout.write(`Open this link once in your browser (it works one time):\n${ui.launchUrl}\nPress Ctrl+C to stop.\n`);
+  } else if (args.has('--json')) {
     const r = jsonText();
     process.stdout.write(r.text + '\n');
     process.exitCode = r.ok ? 0 : 1;

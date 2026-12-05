@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startHost } from '../../../src/host.ts';
 import type { GithubDependencies } from '../../../src/github.ts';
@@ -130,6 +132,7 @@ if (import.meta.main) {
   let firstRepositoryCheck = true;
   try {
     const host = await startHost(root, {
+      smartzoneEnv: { ...process.env, SMARTZONE_STATE_DIR: mkdtempSync(join(tmpdir(), 'glance-smartzone-')) }, // GML-S04
       githubConfig: mode === 'offline' ? null : config,
       githubDependencies: { ...fixture.dependencies, wait: async (ms, signal) => {
         await delay(850, undefined, { signal });
