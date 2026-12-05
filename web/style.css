@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --ink: #171717;
   --muted: #525252;
   --canvas: #fafafa;
@@ -245,3 +245,43 @@ dd { margin: 0; }
 .github-publication [data-publication-state="confirmed"] { border-inline-start-color: #237242; }
 .github-publication [data-publication-state="rejected"] { border-inline-start-color: #a63232; }
 .github-publication [data-publication-state="unknown"], .github-publication [data-publication-state="conflict"] { border-inline-start-color: #896013; }
+
+/* GML-U06: dark mode follows the computer's setting. Every colour pair here is checked for WCAG 2.1 AA text contrast
+   by test/contrast-journey.mjs, on the board, dialogs, public report preview and Sessions strip. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #ececec; --muted: #b3b3b3; --canvas: #121212; --white: #1d1d1d; --line: #3d3d3d; --control: #8c8c8c;
+    --amber: #e3a641; --shadow: 0 2px 5px #00000066;
+  }
+  a { color: #e6e6e6; }
+  button:hover:not(:disabled) { background: #2b2b2b; border-color: #bdbdbd; }
+  button.primary:hover:not(:disabled), .view-nav [aria-current="page"]:hover, button[aria-pressed="true"]:hover { background: #cfcfcf; color: #1d1d1d; }
+  .masthead { background: #050505; }
+  .notice[data-tone="error"], #public-status[data-tone="error"] { color: #ff9e9e; }
+  .pill { background: #2e2e2e; color: #e2e2e2; }
+  .pill.planned { background: #24303c; color: #c9d7e6; }
+  .pill.in-progress { background: #1b2d4b; color: #bcd5ff; }
+  .pill.blocked, .pill.failed { background: #4a1e1e; color: #ffc6c6; }
+  .pill.passed, .pill.review-accepted { background: #1e3826; color: #b8e6c4; }
+  .pill.unknown { background: #352548; color: #dfc9f6; }
+  .pill.not-run, .pill.review-stale, .pill.review-changes-requested { background: #3b3013; color: #f3da8e; }
+  .pill.github-chip { background: #2e2e2e; color: #e0e0e0; }
+  .pill.github-chip.linked { background: #1e2f48; color: #c0d7f6; }
+  thead { background: #262626; }
+  .focus { background: #2a2311; border-color: #6a5826; border-left-color: var(--amber); }
+  .focus h3 { color: #f2cd72; }
+  .edit-stale { background: #3b3013; color: #f3da8e; }
+  .form-errors { background: #3a1c1c; border-color: #7d3c3c; }
+  .comparison { background: #2a2311; border-color: #6a5826; }
+  dialog::backdrop { background: #000000b0; }
+  .more-menu { box-shadow: 0 10px 28px #00000080; }
+  dialog { box-shadow: 0 16px 48px #000000a0; }
+  .ticket:hover { border-color: #6e6e6e; }
+  .ticket.status-planned { border-left-color: #8aa4bd; }
+  .ticket.status-in-progress { border-left-color: #5d92f2; }
+  .ticket.status-review { border-left-color: #ab84d9; }
+  .ticket.status-blocked { border-left-color: #e35d5d; }
+  .github-publication [data-publication-state="confirmed"] { border-inline-start-color: #52bb77; }
+  .github-publication [data-publication-state="rejected"] { border-inline-start-color: #e36a6a; }
+  .github-publication [data-publication-state="unknown"], .github-publication [data-publication-state="conflict"] { border-inline-start-color: #d4a84d; }
+}

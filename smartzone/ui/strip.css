@@ -38,3 +38,14 @@
   .session-tile { flex-basis: 82vw; }
   .session-popup { width: 100%; box-sizing: border-box; }
 }
+
+/* GML-U06: dark mode for the strip; the colours come from the page's variables where it has them. */
+@media (prefers-color-scheme: dark) {
+  .session-bar { background: #3a3a3a; }
+  .session-fill { background: #d0d0d0; }
+  .session-board { color: #9dbcff; }
+  .state-getting-expensive .session-card { border-inline-start-color: #d9a03c; }
+  .state-overdue .session-card, .attention-cold .session-card, .popup-cold { border-color: #e36a6a; }
+  .state-overdue .session-card, .attention-cold .session-card { border-inline-start-color: #e36a6a; }
+  .sessions.compact { color: var(--ink, #ececec); }
+}
