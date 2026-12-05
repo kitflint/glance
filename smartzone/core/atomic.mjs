@@ -7,9 +7,12 @@ import { privateFileReason } from './state-folder.mjs';
 
 export const recordLimitBytes = 16 * 1024;
 
-/** `hooks.beforeRename` is a test seam that can throw to stand in for a crash between the write and the rename. */
-export function writeJsonAtomic(folder, name, value, { limit = recordLimitBytes, hooks = {} } = {}) {
-  const text = JSON.stringify(value, null, 1) + '\n';
+/**
+ * `hooks.beforeRename` is a test seam that can throw to stand in for a crash between the write and the rename.
+ * `raw` writes those bytes instead of JSON (the handover copy).
+ */
+export function writeJsonAtomic(folder, name, value, { limit = recordLimitBytes, hooks = {}, raw } = {}) {
+  const text = raw ?? JSON.stringify(value, null, 1) + '\n';
   if (Buffer.byteLength(text) > limit) throw new Error(`refused: ${name} would be over ${limit} bytes`);
   const temporary = join(folder, `.${name}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
   writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 });

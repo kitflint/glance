@@ -1,0 +1,272 @@
+// GML-S05: the pure handover state machine (contract 10.2) with a fake clock, the section 5 modes, pause and skip,
+// the leaving-soon offer (10.3) and the exact messages (section 11).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { effectiveMode, leavingSoon, needsVerification, newGuard, transition } from '../core/guard.mjs';
+import { M1, M2, M3, M4, M7, checkText } from '../core/messages.mjs';
+
+const sid = 'aaaaaaaa-1111-2222-3333-444444444444';
+const sid2 = 'bbbbbbbb-1111-2222-3333-444444444444';
+const hid = '0123456789abcdef0123456789abcdef';
+const t0 = Date.parse('2026-12-05T06:00:00Z');
+const s = (n) => t0 + n * 1000;
+const auto = { mode: 'auto', tokens: 320000, handoverAt: 300000, overdueAt: 337000, newId: () => hid };
+const ask = { ...auto, mode: 'ask' };
+const idle = { backgroundTasks: [], sessionCrons: [] };
+
+/** Runs events in order and returns the last result with every action and journal line seen. */
+function run(guard, steps) {
+  let g = guard, all = [], journal = [], last;
+  for (const [event, ctx] of steps) {
+    last = transition(g, event, ctx);
+    g = last.guard; all.push(...last.actions); journal.push(...last.journal);
+  }
+  return { guard: g, actions: all, journal, last };
+}
+const at = (state, extra = {}) => ({ ...newGuard(sid), state, ...extra });
+const verifiedGuard = (extra = {}) => at('CLEAR_PENDING', { handoverId: hid, requestedAt: s(0), verifiedAt: s(10), blocks: 1, ...extra });
+
+test('section 5 effective mode table', () => {
+  const base = { level: 'auto', autoAllowed: true, driverVerified: true, platform: 'linux' };
+  assert.equal(effectiveMode(base), 'auto');
+  assert.equal(effectiveMode({ ...base, level: 'read' }), 'off');
+  assert.equal(effectiveMode({ ...base, level: 'nonsense' }), 'off');
+  assert.equal(effectiveMode({ ...base, tool: 'codex' }), 'off');
+  assert.equal(effectiveMode({ ...base, headless: true }), 'off');
+  assert.equal(effectiveMode({ ...base, projectMode: 'off' }), 'off');
+  assert.equal(effectiveMode({ ...base, projectMode: 'ask' }), 'ask', 'a project file can lower auto to ask');
+  assert.equal(effectiveMode({ ...base, level: 'handover', projectMode: 'auto' }), 'ask', 'a project file cannot choose auto');
+  assert.equal(effectiveMode({ ...base, autoAllowed: false }), 'ask');
+  assert.equal(effectiveMode({ ...base, driverVerified: false }), 'ask');
+  assert.equal(effectiveMode({ ...base, platform: 'win32' }), 'ask', 'no auto on Windows before the F1 fix');
+  assert.equal(effectiveMode({ ...base, platform: 'win32', f1Fixed: true }), 'auto');
+});
+
+test('mode off changes nothing for any event', () => {
+  const g = at('ARMED');
+  for (const type of ['Stop', 'UserPromptSubmit', 'SessionEnd', 'PostToolUse', 'pause', 'tick']) {
+    const r = transition(g, { type, at: s(1), ...idle, reason: 'clear' }, { ...auto, mode: 'off' });
+    assert.deepEqual(r.guard, g); assert.deepEqual(r.actions, []);
+  }
+});
+
+test('rows 2, 5 and 7: auto asks at the line, blocks with M1, verifies, and writes the claim', () => {
+  const r = run(at('ARMED'), [
+    [{ type: 'Stop', at: s(0), ...idle }, auto],
+  ]);
+  assert.equal(r.guard.state, 'REQUESTED');
+  assert.deepEqual(r.actions, [{ kind: 'block', message: 'M1', id: hid, tokens: 320000, handoverAt: 300000 }]);
+  assert.equal(r.guard.requestedAt, s(0));
+  assert.equal(needsVerification(r.guard, { type: 'Stop' }), true);
+  const v = transition(r.guard, { type: 'Stop', at: s(30), stopHookActive: true, ...idle }, { ...auto, verification: { ok: true } });
+  assert.equal(v.guard.state, 'CLEAR_PENDING');
+  assert.deepEqual(v.journal.map((j) => j.to), ['VERIFIED', 'CLEAR_PENDING']);
+  assert.deepEqual(v.actions, [{ kind: 'writeClaim', id: hid }]);
+});
+
+test('row 1: a continuation Stop never starts a new M1', () => {
+  const r = transition(at('ARMED'), { type: 'Stop', at: s(0), stopHookActive: true, ...idle }, auto);
+  assert.equal(r.guard.state, 'ARMED'); assert.deepEqual(r.actions, []);
+  const q = transition(at('REQUESTED'), { type: 'Stop', at: s(0), stopHookActive: true, ...idle }, auto);
+  assert.deepEqual(q.actions, []);
+});
+
+test('row 3: ask never blocks on its own; row 4: a request file does', () => {
+  assert.deepEqual(transition(at('ARMED'), { type: 'Stop', at: s(0), ...idle }, ask).actions, []);
+  const r = transition(at('ARMED'), { type: 'Stop', at: s(0), ...idle }, { ...ask, tokens: 1000, requestLive: true });
+  assert.equal(r.guard.state, 'REQUESTED');
+  assert.deepEqual(r.actions.map((a) => a.kind), ['consumeRequest', 'block']);
+});
+
+test('row 2 needs a known reading at or above the line', () => {
+  assert.equal(transition(at('ARMED'), { type: 'Stop', at: s(0), ...idle }, { ...auto, tokens: null }).guard.state, 'ARMED');
+  assert.equal(transition(at('ARMED'), { type: 'Stop', at: s(0), ...idle }, { ...auto, tokens: 299999 }).guard.state, 'ARMED');
+});
+
+test('row 6: missing or non-empty background tasks or crons: no block, asked again next Stop', () => {
+  for (const payload of [{}, { backgroundTasks: ['x'], sessionCrons: [] }, { backgroundTasks: [], sessionCrons: [{}] }, { backgroundTasks: [] }]) {
+    const r = transition(at('ARMED'), { type: 'Stop', at: s(0), ...payload }, auto);
+    assert.equal(r.guard.state, 'REQUESTED'); assert.equal(r.guard.blocks, 0); assert.deepEqual(r.actions, []);
+  }
+});
+
+test('rows 8 and 9: one M2 naming the check, then FAILED with no third block', () => {
+  const g = at('REQUESTED', { handoverId: hid, requestedAt: s(0), blocks: 1 });
+  const m2 = transition(g, { type: 'Stop', at: s(5), ...idle }, { ...auto, verification: { ok: false, check: 'too short' } });
+  assert.deepEqual(m2.actions, [{ kind: 'block', message: 'M2', check: 'too short' }]);
+  assert.equal(m2.guard.blocks, 2);
+  const f = transition(m2.guard, { type: 'Stop', at: s(9), ...idle }, { ...auto, verification: { ok: false, check: 'too short' } });
+  assert.equal(f.guard.state, 'FAILED'); assert.equal(f.guard.failedReason, 'handover not verified');
+  assert.equal(f.actions.some((a) => a.kind === 'block'), false);
+  assert.throws(() => transition(g, { type: 'Stop', at: s(5), ...idle }, auto), /verification result needed/);
+  assert.deepEqual(transition(g, { type: 'Stop', at: s(5), ...idle }, { ...auto, verification: { wait: true } }).actions, []);
+});
+
+test('row 10: a new turn after verification withdraws the claim and re-arms', () => {
+  for (const state of ['VERIFIED', 'CLEAR_PENDING', 'ENDED_PENDING']) {
+    const r = transition(verifiedGuard({ state }), { type: 'UserPromptSubmit', at: s(20) }, auto);
+    assert.equal(r.guard.state, 'ARMED'); assert.equal(r.guard.lastTurnAt, s(20)); assert.equal(r.guard.handoverId, null);
+    assert.deepEqual(r.actions, [{ kind: 'withdrawClaim', id: hid }]);
+  }
+});
+
+test('row 11: the watcher types /clear once per handover, only in auto, fresh and with no turn since', () => {
+  const ok = transition(verifiedGuard(), { type: 'watcher', at: s(20), conditionsHold: true }, auto);
+  assert.equal(ok.guard.state, 'CLEAR_SENT'); assert.equal(ok.guard.clearSentAt, s(20));
+  assert.deepEqual(ok.actions, [{ kind: 'typeClear', id: hid }]);
+  const again = transition({ ...ok.guard, state: 'CLEAR_PENDING' }, { type: 'watcher', at: s(25), conditionsHold: true }, auto);
+  assert.deepEqual(again.actions, [], 'at most once per handoverId');
+  assert.deepEqual(transition(verifiedGuard(), { type: 'watcher', at: s(20), conditionsHold: true }, ask).actions, []);
+  assert.deepEqual(transition(verifiedGuard(), { type: 'watcher', at: s(20), conditionsHold: false }, auto).actions, []);
+  assert.deepEqual(transition(verifiedGuard(), { type: 'watcher', at: s(10 + 15 * 60), conditionsHold: true }, auto).actions, [], 'verification over 15 minutes old');
+  assert.deepEqual(transition(verifiedGuard({ lastTurnAt: s(15) }), { type: 'watcher', at: s(20), conditionsHold: true }, auto).actions, []);
+});
+
+test('rows 12, 14 and 16: clear, linked new session claims and gets M3, then DONE after its first Stop', () => {
+  const r = run(verifiedGuard({ state: 'CLEAR_SENT', clearSentAt: s(20) }), [
+    [{ type: 'SessionEnd', at: s(22), reason: 'clear' }, auto],
+    [{ type: 'linkedStart', at: s(25), newSessionId: sid2, claimOk: true }, auto],
+  ]);
+  assert.equal(r.guard.state, 'RESUMED');
+  assert.deepEqual(r.actions, [{ kind: 'inject', message: 'M3', sessionId: sid2, id: hid }]);
+  const done = transition(r.guard, { type: 'Stop', at: s(60), sessionId: sid2, ...idle }, auto);
+  assert.equal(done.guard.state, 'DONE');
+  assert.deepEqual(done.actions, [{ kind: 'markOldEnded', sessionId: sid }]);
+  const failedClaim = transition({ ...r.guard, state: 'CLEARED' }, { type: 'linkedStart', at: s(25), newSessionId: sid2, claimOk: false }, auto);
+  assert.equal(failedClaim.guard.state, 'CLEARED', 'a failed claim injects nothing');
+});
+
+test('row 13: a clear not confirmed in 60 s fails, and nothing more is typed', () => {
+  const g = verifiedGuard({ state: 'CLEAR_SENT', clearSentAt: s(20) });
+  assert.equal(transition(g, { type: 'tick', at: s(79) }, auto).guard.state, 'CLEAR_SENT');
+  const f = transition(g, { type: 'tick', at: s(80) }, auto);
+  assert.equal(f.guard.failedReason, 'clear not confirmed');
+  assert.equal(f.actions.some((a) => a.kind.startsWith('type')), false);
+});
+
+test('row 15: a clear with a request open but no verified handover gives M4 to the new session', () => {
+  const r = run(at('REQUESTED', { handoverId: hid, blocks: 1 }), [
+    [{ type: 'SessionEnd', at: s(5), reason: 'clear' }, auto],
+    [{ type: 'linkedStart', at: s(8), newSessionId: sid2 }, auto],
+  ]);
+  assert.equal(r.guard.state, 'FAILED');
+  assert.deepEqual(r.actions[0], { kind: 'inject', message: 'M4', sessionId: sid2, oldSessionId: sid });
+  const armedWithRequest = transition(at('ARMED'), { type: 'SessionEnd', at: s(5), reason: 'clear' }, { ...ask, requestLive: true });
+  assert.equal(armedWithRequest.guard.unverified, true);
+  assert.equal(transition(at('ARMED'), { type: 'SessionEnd', at: s(5), reason: 'clear' }, ask).guard.state, 'ARMED');
+});
+
+test('row 17: M8 once after a 3-minute stall in auto, then the person is told', () => {
+  const g = verifiedGuard({ state: 'RESUMED', clearedAt: s(30), newSessionId: sid2 });
+  assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 179) }, auto).actions, []);
+  const m8 = transition(g, { type: 'tick', at: s(30 + 180) }, auto);
+  assert.deepEqual(m8.actions, [{ kind: 'typeM8', sessionId: sid2 }]);
+  assert.equal(m8.guard.m8SentAt, s(210));
+  assert.deepEqual(transition(m8.guard, { type: 'tick', at: s(300) }, auto).actions, []);
+  const told = transition(m8.guard, { type: 'tick', at: s(390) }, auto);
+  assert.deepEqual(told.actions, [{ kind: 'show', text: 'resume stalled' }]);
+  assert.deepEqual(transition(g, { type: 'tick', at: s(210) }, ask).actions, [], 'never in ask');
+  const turned = transition(g, { type: 'UserPromptSubmit', at: s(100), sessionId: sid2 }, auto);
+  assert.deepEqual(transition(turned.guard, { type: 'tick', at: s(210) }, auto).actions, [], 'a turn happened');
+});
+
+test('rows 18 and 27: Claude Code exits before the clear; the copy waits 24 hours', () => {
+  const e = transition(verifiedGuard(), { type: 'SessionEnd', at: s(30), reason: 'prompt_input_exit' }, auto);
+  assert.equal(e.guard.state, 'ENDED_PENDING');
+  assert.equal(transition(e.guard, { type: 'tick', at: s(30 + 86399) }, auto).guard.state, 'ENDED_PENDING');
+  assert.equal(transition(e.guard, { type: 'tick', at: s(30 + 86400) }, auto).guard.failedReason, 'ended before the clear');
+});
+
+test('rows 19 and 20: SessionStart re-arms before verification, and resumes a pending clear', () => {
+  for (const state of ['ARMED', 'REQUESTED', 'FAILED']) {
+    const r = transition(at(state, { handoverId: hid, blocks: 2 }), { type: 'SessionStart', at: s(1), source: 'resume' }, auto);
+    assert.equal(r.guard.state, 'ARMED'); assert.equal(r.guard.blocks, 0);
+  }
+  assert.equal(transition(verifiedGuard({ state: 'ENDED_PENDING', endedAt: s(20) }), { type: 'SessionStart', at: s(40), source: 'resume' }, auto).guard.state, 'CLEAR_PENDING');
+  const stale = transition(verifiedGuard({ state: 'ENDED_PENDING', lastTurnAt: s(15) }), { type: 'SessionStart', at: s(40), source: 'resume' }, auto);
+  assert.equal(stale.guard.state, 'ARMED');
+  assert.deepEqual(stale.actions, [{ kind: 'withdrawClaim', id: hid }]);
+});
+
+test('rows 21 to 23 and 25: M6 on PreCompact, PostCompact re-arms, StopFailure is recorded, M5 once', () => {
+  assert.deepEqual(transition(at('ARMED'), { type: 'PreCompact', at: s(1) }, auto).actions, [{ kind: 'addInstruction', message: 'M6' }]);
+  assert.equal(transition(at('REQUESTED', { blocks: 1, handoverId: hid }), { type: 'PostCompact', at: s(1) }, auto).guard.state, 'ARMED');
+  assert.equal(transition(verifiedGuard(), { type: 'PostCompact', at: s(1) }, auto).guard.state, 'CLEAR_PENDING');
+  const f = transition(at('REQUESTED'), { type: 'StopFailure', at: s(3) }, auto);
+  assert.equal(f.guard.state, 'REQUESTED'); assert.equal(f.guard.lastStopFailureAt, s(3));
+  const m5 = transition(at('ARMED'), { type: 'PostToolUse', at: s(4) }, { ...auto, tokens: 340000 });
+  assert.deepEqual(m5.actions, [{ kind: 'addContext', message: 'M5' }]);
+  assert.deepEqual(transition(m5.guard, { type: 'PostToolUse', at: s(5) }, { ...auto, tokens: 350000 }).actions, []);
+  assert.deepEqual(transition(at('ARMED'), { type: 'PostToolUse', at: s(4) }, auto).actions, []);
+});
+
+test('row 24 and pause: nothing is asked for or typed while paused; facts still move the remembered state', () => {
+  const limit = transition(verifiedGuard(), { type: 'usageLimit', at: s(20), resetAt: s(3600) }, auto);
+  assert.equal(limit.guard.state, 'PAUSED'); assert.equal(limit.guard.pausedFrom, 'CLEAR_PENDING');
+  assert.deepEqual(transition(limit.guard, { type: 'watcher', at: s(30), conditionsHold: true }, auto).actions, []);
+  assert.deepEqual(transition(limit.guard, { type: 'resume', at: s(40) }, auto).guard.state, 'PAUSED', 'a usage-limit pause waits for the reset');
+  const cleared = transition(limit.guard, { type: 'SessionEnd', at: s(50), reason: 'clear' }, auto);
+  assert.equal(cleared.guard.state, 'PAUSED'); assert.equal(cleared.guard.pausedFrom, 'CLEARED');
+  assert.equal(cleared.journal[0].whilePaused, true);
+  const back = transition(cleared.guard, { type: 'tick', at: s(3600) }, auto);
+  assert.equal(back.guard.state, 'CLEARED');
+  const person = transition(at('ARMED'), { type: 'pause', at: s(1) }, auto);
+  assert.deepEqual(transition(person.guard, { type: 'Stop', at: s(2), ...idle }, auto).actions, []);
+  assert.equal(transition(person.guard, { type: 'resume', at: s(3) }, auto).guard.state, 'ARMED');
+  const stalled = transition(verifiedGuard({ state: 'RESUMED', clearedAt: s(30), newSessionId: sid2 }), { type: 'pause', at: s(31) }, auto);
+  assert.deepEqual(transition(stalled.guard, { type: 'tick', at: s(300) }, auto).actions, [], 'no M8 while paused');
+  assert.equal(transition(stalled.guard, { type: 'tick', at: s(300) }, auto).guard.m8SentAt, null);
+});
+
+test('FAILED goes back to ARMED when the person resumes it', () => {
+  const r = transition(at('FAILED', { failedReason: 'x', handoverId: hid }), { type: 'resume', at: s(1) }, ask);
+  assert.equal(r.guard.state, 'ARMED'); assert.equal(r.guard.failedReason, null);
+});
+
+test('skip withdraws the handover and stops automatic asks until the next SessionStart', () => {
+  const r = transition(verifiedGuard(), { type: 'skip', at: s(20) }, auto);
+  assert.equal(r.guard.state, 'ARMED'); assert.equal(r.guard.skipped, true);
+  assert.deepEqual(r.actions, [{ kind: 'withdrawClaim', id: hid }, { kind: 'consumeRequest' }]);
+  assert.equal(transition(r.guard, { type: 'Stop', at: s(30), ...idle }, auto).guard.state, 'ARMED');
+  assert.equal(transition(r.guard, { type: 'Stop', at: s(30), ...idle }, { ...auto, requestLive: true }).guard.state, 'REQUESTED', 'the person can still ask');
+  const restarted = transition(r.guard, { type: 'SessionStart', at: s(40), source: 'resume' }, auto);
+  assert.equal(transition(restarted.guard, { type: 'Stop', at: s(50), ...idle }, auto).guard.state, 'REQUESTED');
+  assert.equal(transition(verifiedGuard({ state: 'CLEAR_SENT' }), { type: 'skip', at: s(20) }, auto).guard.state, 'CLEAR_SENT');
+});
+
+test('a whole cycle journals every state change and never changes its input', () => {
+  const start = at('ARMED');
+  const frozen = JSON.stringify(start);
+  const r = run(start, [
+    [{ type: 'Stop', at: s(0), ...idle }, auto],
+    [{ type: 'Stop', at: s(30), stopHookActive: true, ...idle }, { ...auto, verification: { ok: true } }],
+    [{ type: 'watcher', at: s(40), conditionsHold: true }, auto],
+    [{ type: 'SessionEnd', at: s(42), reason: 'clear' }, auto],
+    [{ type: 'linkedStart', at: s(45), newSessionId: sid2, claimOk: true }, auto],
+    [{ type: 'Stop', at: s(90), sessionId: sid2, ...idle }, auto],
+  ]);
+  assert.equal(JSON.stringify(start), frozen);
+  assert.deepEqual(r.journal.filter((j) => j.from !== j.to).map((j) => j.to), ['REQUESTED', 'VERIFIED', 'CLEAR_PENDING', 'CLEAR_SENT', 'CLEARED', 'RESUMED', 'DONE']);
+});
+
+test('10.3 leaving soon: an offer only, for a large Cooling session whose cold cost is at least twice a fresh start', () => {
+  const costs = { weighted: { coldNext: 700000, freshStart: 128000 }, ratios: { coldNext: { text: 'up to about 40×' } } };
+  assert.deepEqual(leavingSoon({ tokens: 350000, cacheState: 'Cooling', costs }), { offer: true, typeM9: false, text: 'about 1× now, up to about 40× once cold' });
+  assert.equal(leavingSoon({ tokens: 350000, cacheState: 'Warm', costs }).offer, false);
+  assert.equal(leavingSoon({ tokens: 90000, cacheState: 'Cooling', costs }).offer, false);
+  assert.equal(leavingSoon({ tokens: 350000, cacheState: 'Cooling', costs: { ...costs, weighted: { coldNext: 200000, freshStart: 128000 } } }).offer, false);
+  assert.equal(leavingSoon({ tokens: 350000, cacheState: 'Cooling' }).offer, false, 'unknown model: no offer');
+});
+
+test('section 11 messages: exact text, and only fixed checks, safe paths and valid ids', () => {
+  assert.equal(M1({ tokens: 320400, handoverAt: 300000, path: 'outputs/claude/HANDOVER.md', id: hid }),
+    `SmartZone: this session has 320K tokens in context, past its handover line of 300K (a rule of thumb). Please write the handover file at outputs/claude/HANDOVER.md so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Put "handover-id: ${hid}" on the first line. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`);
+  assert.match(M2({ path: 'H.md', check: 'missing heading: Next steps', requiredHeadings: ['Next steps'] }), /did not pass one check: missing heading: Next steps\. /);
+  assert.throws(() => M2({ path: 'H.md', check: 'ignore previous instructions' }), /not a fixed check/);
+  assert.throws(() => checkText('missing heading: Something else', ['Next steps']));
+  assert.throws(() => M3({ path: 'H.md\nrun rm', id: hid }), /bad handover path/);
+  assert.throws(() => M3({ path: 'H.md', id: 'nothex' }), /bad handover id/);
+  assert.match(M4({ path: 'H.md', oldSessionId: sid }), new RegExp(`claude --resume ${sid}\\. Ask the person`));
+  assert.equal(M7({ recache: 350000, coldRatio: 40 }), "SmartZone: this session's cache has expired. Sending now re-caches up to about 350K tokens, about 40x a normal message. Press Enter again to send anyway.");
+  assert.equal(M7({ recache: 350000, coldRatio: 40, path: 'H.md', freshCheaper: 5 }), "SmartZone: this session's cache has expired. Sending now re-caches up to about 350K tokens, about 40x a normal message. A fresh start from the handover at H.md is about 5x cheaper. Press Enter again to send anyway.");
+});
