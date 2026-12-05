@@ -6,7 +6,8 @@ export const noReading = 'No reading yet';
 
 export function computeLimits({ modelWindow, autoCompactWindow, compactBuffer, handoverReserve = 30000, user = {}, projectHandoverAt }) {
   if (!isCount(modelWindow)) return { known: false, reason: 'model window unknown' };
-  if (!isCount(autoCompactWindow) || !isCount(compactBuffer)) return { known: false, reason: 'compaction point unknown' };
+  // A buffer of 0 is allowed for Codex, whose reported window is its usable window (GML-S13); Claude Code uses 33K.
+  if (!isCount(autoCompactWindow) || !(isCount(compactBuffer) || compactBuffer === 0)) return { known: false, reason: 'compaction point unknown' };
   const effectiveLimit = Math.min(modelWindow, autoCompactWindow);
   const compactAt = effectiveLimit - compactBuffer;
   const room = compactAt - handoverReserve;

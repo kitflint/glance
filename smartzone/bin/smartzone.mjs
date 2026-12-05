@@ -4,13 +4,18 @@
 //   smartzone --watch    redraw every 2 seconds until Ctrl+C
 //   smartzone --json     the records, without project or log paths
 //   smartzone --ui       the Sessions strip on a private loopback page (127.0.0.1, one-use link)
-// It only reads the state folder, after its privacy check. It starts no process and makes no network call.
+// It reads the state folder after its privacy check, and recent Codex rollouts read-only (GML-S13). It starts no
+// process and makes no network call.
 import { listRecords } from '../core/ingest.mjs';
+import { readCodex } from '../core/codex-reader.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
 import { readUserSettings } from '../core/settings.mjs';
 import { linesText, planText, present } from '../core/format.mjs';
 import { lifeOf } from '../core/record.mjs';
 import { leavingSoonNote } from '../core/cold.mjs';
+
+// GML-S13: the CLI reads recent Codex rollouts before it lists records; Glance stays read-only. Never fatal.
+const codex = () => { try { readCodex(); } catch { /* a Codex folder problem never stops the meter */ } };
 
 export function meterText(env = process.env, now = Date.now()) {
   const listed = listRecords(env, now);
@@ -94,14 +99,16 @@ if (isMain) {
     const ui = await startUi();
     process.stdout.write(`Open this link once in your browser (it works one time):\n${ui.launchUrl}\nPress Ctrl+C to stop.\n`);
   } else if (args.has('--json')) {
+    codex();
     const r = jsonText();
     process.stdout.write(r.text + '\n');
     process.exitCode = r.ok ? 0 : 1;
   } else if (args.has('--watch')) {
-    const draw = () => { process.stdout.write('\x1b[2J\x1b[H' + meterText().text + '\n'); };
+    const draw = () => { codex(); process.stdout.write('\x1b[2J\x1b[H' + meterText().text + '\n'); };
     draw();
     setInterval(draw, 2000);
   } else {
+    codex();
     const r = meterText();
     process.stdout.write(r.text + '\n');
     process.exitCode = r.ok ? 0 : 1;

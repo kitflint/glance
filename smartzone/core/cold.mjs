@@ -10,16 +10,9 @@ import { leavingSoon } from './guard.mjs';
 import { M7 } from './messages.mjs';
 import { claudeCodeProfile, modelProfile } from './profiles.mjs';
 
-const hour = 3600000;
 const ttlKey = (seconds) => (seconds === 3600 ? '1h' : seconds === 300 ? '5m' : undefined);
 
-/** Codex has no exact lifetime: bands measured on the owner's test machine on 2 December 2026 (contract section 8, Q2). No clock. */
-export function codexCacheWord(lastEventAt, now = Date.now()) {
-  const at = Date.parse(lastEventAt ?? '');
-  if (!Number.isFinite(at)) return 'Cache: not reported';
-  const idle = now - at;
-  return idle < hour ? 'Likely warm' : idle <= 4 * hour ? 'May be cold' : 'Likely cold';
-}
+export { codexCacheWord } from './cache.mjs'; // GML-S16 exported it here first
 
 /** A handover that was verified and not followed by another turn. */
 export function verifiedHandover(guard) {

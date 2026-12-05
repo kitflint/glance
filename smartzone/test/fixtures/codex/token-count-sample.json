@@ -1,0 +1,222 @@
+{
+ "source": "one Codex rollout log on the owner's test machine, last 3 MB only, read-only, 2 December 2026",
+ "note": "token_count and turn_context records only; no prompt, reply, tool or path text",
+ "records": [
+  {
+   "timestamp": "2026-11-25T22:03:18.152Z",
+   "type": "event_msg",
+   "payload": {
+    "type": "token_count",
+    "info": {
+     "total_token_usage": {
+      "input_tokens": 4450976,
+      "cached_input_tokens": 4136704,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 41842,
+      "reasoning_output_tokens": 32695,
+      "total_tokens": 4492818
+     },
+     "last_token_usage": {
+      "input_tokens": 145052,
+      "cached_input_tokens": 144512,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 326,
+      "reasoning_output_tokens": 45,
+      "total_tokens": 145378
+     },
+     "last_usage_includes_reasoning": true,
+     "model_context_window": 258400
+    },
+    "rate_limits": {
+     "primary": {
+      "used_percent": 31.0,
+      "window_minutes": 43200,
+      "resets_at": 1798016850
+     },
+     "secondary": null,
+     "removed": "credits, plan and account fields removed for privacy"
+    }
+   }
+  },
+  {
+   "timestamp": "2026-11-25T22:03:35.157Z",
+   "type": "event_msg",
+   "payload": {
+    "type": "token_count",
+    "info": {
+     "total_token_usage": {
+      "input_tokens": 4598665,
+      "cached_input_tokens": 4281600,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 42477,
+      "reasoning_output_tokens": 33089,
+      "total_tokens": 4641142
+     },
+     "last_token_usage": {
+      "input_tokens": 147689,
+      "cached_input_tokens": 144896,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 635,
+      "reasoning_output_tokens": 394,
+      "total_tokens": 148324
+     },
+     "last_usage_includes_reasoning": true,
+     "model_context_window": 258400
+    },
+    "rate_limits": {
+     "primary": {
+      "used_percent": 31.0,
+      "window_minutes": 43200,
+      "resets_at": 1798016850
+     },
+     "secondary": null,
+     "removed": "credits, plan and account fields removed for privacy"
+    }
+   }
+  },
+  {
+   "timestamp": "2026-11-25T22:04:19.068Z",
+   "type": "event_msg",
+   "payload": {
+    "type": "token_count",
+    "info": {
+     "total_token_usage": {
+      "input_tokens": 4747942,
+      "cached_input_tokens": 4428672,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 44606,
+      "reasoning_output_tokens": 34976,
+      "total_tokens": 4792548
+     },
+     "last_token_usage": {
+      "input_tokens": 149277,
+      "cached_input_tokens": 147072,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2129,
+      "reasoning_output_tokens": 1887,
+      "total_tokens": 151406
+     },
+     "last_usage_includes_reasoning": true,
+     "model_context_window": 258400
+    },
+    "rate_limits": {
+     "primary": {
+      "used_percent": 31.0,
+      "window_minutes": 43200,
+      "resets_at": 1798016850
+     },
+     "secondary": null,
+     "removed": "credits, plan and account fields removed for privacy"
+    }
+   }
+  },
+  {
+   "timestamp": "2026-11-25T22:04:40.183Z",
+   "type": "event_msg",
+   "payload": {
+    "type": "token_count",
+    "info": {
+     "total_token_usage": {
+      "input_tokens": 4901604,
+      "cached_input_tokens": 4577920,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 45638,
+      "reasoning_output_tokens": 35878,
+      "total_tokens": 4947242
+     },
+     "last_token_usage": {
+      "input_tokens": 153662,
+      "cached_input_tokens": 149248,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1032,
+      "reasoning_output_tokens": 902,
+      "total_tokens": 154694
+     },
+     "last_usage_includes_reasoning": true,
+     "model_context_window": 258400
+    },
+    "rate_limits": {
+     "primary": {
+      "used_percent": 31.0,
+      "window_minutes": 43200,
+      "resets_at": 1798016850
+     },
+     "secondary": null,
+     "removed": "credits, plan and account fields removed for privacy"
+    }
+   }
+  },
+  {
+   "timestamp": "2026-11-25T22:05:13.671Z",
+   "type": "event_msg",
+   "payload": {
+    "type": "token_count",
+    "info": {
+     "total_token_usage": {
+      "input_tokens": 5064014,
+      "cached_input_tokens": 4731136,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 46856,
+      "reasoning_output_tokens": 36868,
+      "total_tokens": 5110870
+     },
+     "last_token_usage": {
+      "input_tokens": 162410,
+      "cached_input_tokens": 153216,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1218,
+      "reasoning_output_tokens": 990,
+      "total_tokens": 163628
+     },
+     "last_usage_includes_reasoning": true,
+     "model_context_window": 258400
+    },
+    "rate_limits": {
+     "primary": {
+      "used_percent": 32.0,
+      "window_minutes": 43200,
+      "resets_at": 1798016850
+     },
+     "secondary": null,
+     "removed": "credits, plan and account fields removed for privacy"
+    }
+   }
+  },
+  {
+   "timestamp": "2026-11-25T22:05:20.481Z",
+   "type": "event_msg",
+   "payload": {
+    "type": "token_count",
+    "info": {
+     "total_token_usage": {
+      "input_tokens": 5228512,
+      "cached_input_tokens": 4893312,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 47117,
+      "reasoning_output_tokens": 37091,
+      "total_tokens": 5275629
+     },
+     "last_token_usage": {
+      "input_tokens": 164498,
+      "cached_input_tokens": 162176,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 261,
+      "reasoning_output_tokens": 223,
+      "total_tokens": 164759
+     },
+     "last_usage_includes_reasoning": true,
+     "model_context_window": 258400
+    },
+    "rate_limits": {
+     "primary": {
+      "used_percent": 32.0,
+      "window_minutes": 43200,
+      "resets_at": 1798016850
+     },
+     "secondary": null,
+     "removed": "credits, plan and account fields removed for privacy"
+    }
+   }
+  }
+ ]
+}

@@ -33,6 +33,9 @@ npm run test:smartzone
 - **Leaving soon and cold.** While a large session's cache is Cooling, the status line, meter and strip offer a
   handover with both costs. In a project listed in `holdColdResume`, the first prompt to a cold, large session is held
   once with M7; pressing Enter again sends it. SmartZone never sends a message to keep a cache warm.
+- **Codex (reader only).** The `smartzone` meter reads recent Codex rollouts read-only, from the end, and records
+  only token counts, the window, the model and the folder. Codex's cache shows Likely warm, May be cold or Likely
+  cold, never a minute clock; Codex sessions get no guard. Set `CODEX_HOME` if Codex keeps its files elsewhere.
 - **The guard** stays read-only until the level is Handover, and then asks: it never types into a terminal. Auto mode
   needs the watcher and a verified terminal driver (hc, herdr or tmux). The watcher types only `/clear` and the fixed
   resume line, and only when every check in contract 10.4 holds; anything it cannot confirm is a refusal, and the

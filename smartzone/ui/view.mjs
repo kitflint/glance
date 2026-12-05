@@ -36,7 +36,7 @@ function readGuardFile(folder, sessionId) {
 
 /** May the guard write a request for this session? (Read level or a project "off" means no.) */
 function canAsk(user, record) {
-  if (user.level === 'read' || record.ended) return false;
+  if (user.level === 'read' || record.ended || record.tool === 'codex') return false; // Codex: reader only (N2)
   return readProjectSettings(record.projectRoot).mode !== 'off';
 }
 
@@ -82,7 +82,7 @@ export function tileOf(record, { now, user, profiles, folder }) {
   return {
     id: record.sessionId,
     project: record.projectName ?? 'session',
-    tool: 'Claude Code',
+    tool: record.tool === 'codex' ? 'Codex' : 'Claude Code',
     model: model?.family ?? (typeof record.model === 'string' ? record.model : 'model unknown'),
     state: known ? record.state : noReading,
     size: known ? k(tokens) : noReading,
