@@ -1,0 +1,193 @@
+// GML-S06: the hook handler against the GML-S01 hook fixtures and a full ask-mode handover cycle, the hook rules
+// (end of turn only, at most two blocks, never with a background task, headless and off), linking across /clear,
+// and the hook command itself. Temporary folders only; never the person's settings, a terminal or the network.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fixtures, tempState } from './helpers.mjs';
+import { handleHook } from '../hooks/handle.mjs';
+import { ingest } from '../core/ingest.mjs';
+import { readGuard, writeRequest } from '../core/guard-store.mjs';
+import { writeJsonAtomic } from '../core/atomic.mjs';
+
+const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
+const B = 'bbbbbbbb-0000-4000-8000-00000000000b';
+const C = 'cccccccc-0000-4000-8000-00000000000c';
+const base = Date.now() - 10 * 60000; // fake hook times sit before the real file times
+const iso = (s) => new Date(base + s * 1000).toISOString();
+const idle = { background_tasks: [], session_crons: [] };
+
+function setup(t, { level = 'handover', pid = '4242', project: projectFile } = {}) {
+  const { dir, env } = tempState(t);
+  const root = mkdtempSync(join(tmpdir(), 'smartzone-hookproj-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  if (projectFile) { mkdirSync(join(root, '.kitflint')); writeFileSync(join(root, '.kitflint', 'smartzone.json'), JSON.stringify(projectFile)); }
+  writeJsonAtomic(dir, 'user.json', { schema: 1, level });
+  return { dir, root, env: { ...env, CLAUDE_PID: pid } };
+}
+const hook = (s, env, input, at) => handleHook({ cwd: s.root, transcript_path: join(s.root, 'none.jsonl'), ...input }, { env, now: iso(at), git: () => [] });
+function statusLine(s, sessionId, at, tokens = 320000) {
+  const input = {
+    session_id: sessionId, cwd: s.root, transcript_path: join(s.root, 'none.jsonl'), model: { id: 'claude-opus-5-5' }, version: '2.1.334',
+    context_window: { context_window_size: 1000000, current_usage: { input_tokens: 2, output_tokens: 10, cache_creation_input_tokens: 250, cache_read_input_tokens: tokens - 252 } },
+    prompt_cache: { warm: true, ttl: '1h', expires_at: Math.floor((base + at * 1000) / 1000) + 3600, recache_tokens_if_cold: tokens },
+    workspace: { current_dir: s.root, project_dir: s.root },
+  };
+  assert.equal(ingest('statusline', input, { env: s.env, now: iso(at) }).ok, true);
+}
+const handover = (id, extra = '') => `handover-id: ${id}\n\n# Current state\nok\n## Next steps\n1. go\n## Uncommitted changes\nnone\n## Commands\nnpm test\n## Open questions\nnone\n${'x'.repeat(400)}${extra}\n`;
+
+test('every GML-S01 fixture replays through the hook handler at Read and Handover level without output or fault', (t) => {
+  for (const level of ['read', 'handover']) {
+    const { dir, env } = tempState(t);
+    writeJsonAtomic(dir, 'user.json', { schema: 1, level });
+    const root = mkdtempSync(join(tmpdir(), 'smartzone-replay-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    let hooks = 0;
+    for (const raw of fixtures()) {
+      const f = JSON.parse(JSON.stringify(raw).replaceAll(JSON.stringify('C:\\Synthetic\\s01-project').slice(1, -1), JSON.stringify(root).slice(1, -1)));
+      if (f.kind === 'statusline') { ingest('statusline', f.input, { env, now: f.receivedAt }); continue; }
+      const out = handleHook({ ...f.input, hook_event_name: f.input.hook_event_name ?? f.kind }, { env: { ...env, CLAUDE_PID: '777' }, now: f.receivedAt, git: () => [] });
+      assert.deepEqual(out, {}, `${level} ${f.name}`); // the S01 sessions stayed far below the handover line
+      hooks += 1;
+    }
+    assert.equal(hooks, 93);
+    assert.equal(existsSync(join(dir, 'guard')), level === 'handover');
+  }
+});
+
+test('a whole ask-mode cycle: request, M1, verified handover, /clear, M3 in the linked session, DONE', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base + 1000);
+  const m1 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: false, ...idle }, 2);
+  assert.equal(m1.decision, 'block');
+  const id = /handover-id: ([0-9a-f]{32})/.exec(m1.reason)[1];
+  assert.match(m1.reason, /^SmartZone: this session has 320K tokens in context, past its handover line of 240K \(a rule of thumb\)\. Please write the handover file at HANDOVER\.md /);
+  writeFileSync(join(s.root, 'HANDOVER.md'), handover(id));
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30), {});
+  assert.equal(readGuard(s.dir, A).state, 'CLEAR_PENDING');
+  assert.equal(existsSync(join(s.dir, 'claims', `${id}.pending`)), true);
+  assert.equal(readFileSync(join(s.dir, 'copies', `${id}.md`), 'utf8'), handover(id));
+  hook(s, s.env, { session_id: A, hook_event_name: 'SessionEnd', reason: 'clear' }, 40);
+  assert.equal(readGuard(s.dir, A).state, 'CLEARED');
+  const m3 = hook(s, s.env, { session_id: B, hook_event_name: 'SessionStart', source: 'clear' }, 45);
+  assert.deepEqual(m3, { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `You are continuing after a SmartZone context handover. Read HANDOVER.md (handover-id ${id}) and continue from its next steps, one item at a time, committing locally and never pushing.` } });
+  assert.equal(existsSync(join(s.dir, 'claims', `${id}.claimed`)), true);
+  hook(s, s.env, { session_id: B, hook_event_name: 'Stop', stop_hook_active: false, ...idle }, 90);
+  assert.equal(readGuard(s.dir, A).state, 'DONE');
+  assert.equal(JSON.parse(readFileSync(join(s.dir, 'sessions', `${A}.json`), 'utf8')).ended.reason, 'clear');
+  assert.deepEqual(hook(s, s.env, { session_id: C, hook_event_name: 'SessionStart', source: 'clear' }, 100), {}, 'nothing left to link');
+});
+
+test('the Stop hook never blocks while a background task or cron is listed, nor in a continuation', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', background_tasks: [{ id: 'bg1', status: 'running' }], session_crons: [] }, 2), {});
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', background_tasks: [] }, 3), {}, 'session_crons missing');
+  assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 4).decision, 'block');
+});
+
+test('at most two blocks per handover, the second naming the failed check, then the person is asked', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  const m1 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2);
+  const id = /handover-id: ([0-9a-f]{32})/.exec(m1.reason)[1];
+  writeFileSync(join(s.root, 'HANDOVER.md'), handover(id).replace('## Commands', '## Things'));
+  const m2 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30);
+  assert.equal(m2.reason, 'SmartZone: the handover file at HANDOVER.md did not pass one check: missing heading: Commands. Please fix that one thing and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.');
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 40), {});
+  assert.equal(readGuard(s.dir, A).state, 'FAILED');
+});
+
+test('ask mode never blocks on its own at the line; Read level, a project "off" and a headless run do nothing', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2), {});
+  const read = setup(t, { level: 'read' });
+  statusLine(read, A, 0);
+  writeRequest(read.dir, A, base);
+  assert.deepEqual(hook(read, read.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2), {});
+  const off = setup(t, { project: { schema: 1, mode: 'off' } });
+  statusLine(off, A, 0);
+  writeRequest(off.dir, A, base);
+  assert.deepEqual(hook(off, off.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2), {});
+  const headless = setup(t);
+  writeRequest(headless.dir, A, base);
+  assert.deepEqual(hook(headless, headless.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2), {}, 'no status line from this process');
+  const sibling = setup(t);
+  statusLine(sibling, C, 0);
+  hook(sibling, sibling.env, { session_id: C, hook_event_name: 'UserPromptSubmit' }, 1); // ties C to CLAUDE_PID 4242
+  writeRequest(sibling.dir, A, base);
+  hook(sibling, sibling.env, { session_id: A, hook_event_name: 'UserPromptSubmit' }, 1);
+  hook(sibling, sibling.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2);
+  assert.equal(readGuard(sibling.dir, A).state, 'REQUESTED', 'another session of the same process ran the status line');
+});
+
+test('a project file cannot point the handover at an existing source file', (t) => {
+  const s = setup(t, { project: { schema: 1, handoverPath: 'src.ts' } });
+  writeFileSync(join(s.root, 'src.ts'), 'export {}');
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2), {});
+});
+
+function clearedA(t, env = {}) {
+  const s = setup(t, env);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  const id = /handover-id: ([0-9a-f]{32})/.exec(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2).reason)[1];
+  writeFileSync(join(s.root, 'HANDOVER.md'), handover(id));
+  hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30);
+  hook(s, s.env, { session_id: A, hook_event_name: 'SessionEnd', reason: 'clear' }, 40);
+  return s;
+}
+
+test('10.7 linking needs the same CLAUDE_PID, the same folder and at most 120 seconds', (t) => {
+  const otherPid = clearedA(t);
+  assert.deepEqual(hook(otherPid, { ...otherPid.env, CLAUDE_PID: '5555' }, { session_id: B, hook_event_name: 'SessionStart', source: 'clear' }, 45), {});
+  const late = clearedA(t);
+  assert.deepEqual(hook(late, late.env, { session_id: B, hook_event_name: 'SessionStart', source: 'clear' }, 40 + 121), {});
+  assert.equal(readGuard(late.dir, A).state, 'FAILED', 'row 26 after 120 s');
+  const otherFolder = clearedA(t);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'smartzone-else-'));
+  t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
+  assert.deepEqual(handleHook({ session_id: B, hook_event_name: 'SessionStart', source: 'clear', cwd: elsewhere }, { env: otherFolder.env, now: iso(45), git: () => [] }), {});
+});
+
+test('a clear before verification gives M4 to the linked session', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2);
+  hook(s, s.env, { session_id: A, hook_event_name: 'SessionEnd', reason: 'clear' }, 10);
+  const m4 = hook(s, s.env, { session_id: B, hook_event_name: 'SessionStart', source: 'clear' }, 15);
+  assert.equal(m4.hookSpecificOutput.additionalContext, `SmartZone: the previous session was cleared before a handover was verified. The last handover file is HANDOVER.md, and the old conversation can be reopened with: claude --resume ${A}. Ask the person before continuing.`);
+});
+
+test('M5 is added once from PostToolUse past the overdue line', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0, 350000);
+  const m5 = hook(s, s.env, { session_id: A, hook_event_name: 'PostToolUse', tool_name: 'Bash' }, 2);
+  assert.match(m5.hookSpecificOutput.additionalContext, /^SmartZone: this session is past its overdue line\./);
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'PostToolUse', tool_name: 'Bash' }, 3), {});
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'PostToolUse', tool_name: 'Agent', agent_id: 'a1' }, 4), {}, 'helpers are skipped');
+});
+
+test('the hook command reads UTF-8 bytes, prints at most one JSON object and always exits 0', (t) => {
+  const s = setup(t);
+  const bin = join(import.meta.dirname, '..', 'bin', 'hook.mjs');
+  const env = { ...process.env, ...s.env };
+  const good = spawnSync(process.execPath, [bin], { input: Buffer.from(JSON.stringify({ session_id: A, hook_event_name: 'UserPromptSubmit', cwd: join(s.root), prompt: '한국어 텍스트' }), 'utf8'), env, windowsHide: true });
+  assert.equal(good.status, 0);
+  assert.equal(good.stdout.toString(), '');
+  assert.equal(JSON.stringify(JSON.parse(readFileSync(join(s.dir, 'sessions', `${A}.json`), 'utf8'))).includes('한국어'), false, 'no prompt text stored');
+  const bad = spawnSync(process.execPath, [bin], { input: Buffer.from([0xff, 0xfe, 0x7b]), env, windowsHide: true });
+  assert.equal(bad.status, 0);
+  assert.equal(bad.stdout.toString(), '');
+});

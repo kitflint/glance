@@ -1,7 +1,7 @@
 // Guard files, locks, the journal and claims (contract 6.2 and 10). Each transition is one locked compare-and-set
 // write: the lock is taken, the guard is read, the pure transition runs, the `rev` is checked and the file is written
 // atomically, then the journal lines are appended. No lock is held across a wait.
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { sessionIdOrThrow, validHandoverId } from './ids.mjs';
@@ -80,11 +80,22 @@ export function writeClaim(folder, handoverId, data) {
   writeJsonAtomic(sub(folder, 'claims'), `${handoverId}.pending`, data);
 }
 
-/** The atomic claim: renaming `.pending` to `.claimed`. Only one claimer can succeed. */
+/**
+ * The claim: only one claimer can succeed. The contract's rename of `.pending` to `.claimed` is not exclusive on
+ * Windows, where two renames of one file at the same moment can both succeed (the GML-S05 two-process test showed
+ * it). So `.claimed` is created exclusively (O_EXCL) first, then `.pending` is removed; if `.pending` was already
+ * gone (withdrawn), the claim is undone and fails.
+ */
 export function claim(folder, handoverId) {
   if (!validHandoverId(handoverId)) return false;
   const dir = sub(folder, 'claims');
-  try { renameSync(join(dir, `${handoverId}.pending`), join(dir, `${handoverId}.claimed`)); return true; } catch { return false; }
+  const pending = join(dir, `${handoverId}.pending`), claimed = join(dir, `${handoverId}.claimed`);
+  const data = readJsonPrivate(pending);
+  if (!data) return false;
+  let fd;
+  try { fd = openSync(claimed, 'wx', 0o600); } catch { return false; }
+  try { writeSync(fd, JSON.stringify(data)); } finally { closeSync(fd); }
+  try { unlinkSync(pending); return true; } catch { rmSync(claimed, { force: true }); return false; }
 }
 
 export function withdrawClaim(folder, handoverId) {
@@ -100,4 +111,31 @@ export function withdrawOldClaims(folder, now) {
     if (!validHandoverId(id)) continue;
     try { if (now - statSync(join(dir, name)).mtimeMs > 24 * 3600000) rmSync(join(dir, name), { force: true }); } catch { /* gone */ }
   }
+}
+
+const requestLifeMs = 30 * 60000;
+
+/** A handover request written by `/handover`, `smartzone now` or a click (section 5); it expires after 30 minutes. */
+export function writeRequest(folder, sessionId, at) {
+  writeJsonAtomic(sub(folder, 'requests'), `${sessionIdOrThrow(sessionId)}.json`, { schema: 1, sessionId, at });
+}
+
+export function requestLive(folder, sessionId, at) {
+  const r = readJsonPrivate(join(sub(folder, 'requests'), `${sessionIdOrThrow(sessionId)}.json`), 1024);
+  return r?.schema === 1 && typeof r.at === 'number' && at - r.at >= 0 && at - r.at < requestLifeMs;
+}
+
+export function consumeRequest(folder, sessionId) {
+  rmSync(join(sub(folder, 'requests'), `${sessionIdOrThrow(sessionId)}.json`), { force: true });
+}
+
+/** Every guard in the folder, for linking across /clear (10.7) and finding a resumed handover's old session. */
+export function listGuards(folder) {
+  const out = [];
+  for (const name of readdirSync(sub(folder, 'guard'))) {
+    if (!name.endsWith('.json')) continue;
+    const id = name.slice(0, -5);
+    try { const g = readGuard(folder, id); if (g) out.push(g); } catch { /* not a valid id */ }
+  }
+  return out;
 }

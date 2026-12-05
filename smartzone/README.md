@@ -1,7 +1,7 @@
 # SmartZone core (work in progress, private)
 
 SmartZone is a feature name inside Glance. This folder is its core, built against the SmartZone contract, revision 3.
-It is not part of the v0.2.0 release, and it is not installed anywhere yet. Hooks and the installer come in GML-S06.
+It is not part of the v0.2.0 release, and it is not installed anywhere yet.
 
 - **What it does:** it reads Claude Code's session log and status-line input, and keeps one small record per session
   in a private state folder. It shows tokens in use, a state word, the cache countdown and the cost of the next
@@ -16,5 +16,13 @@ It is not part of the v0.2.0 release, and it is not installed anywhere yet. Hook
 ```sh
 node smartzone/bin/statusline.mjs < status-line.json   # what Claude Code's statusLine command runs
 node smartzone/bin/smartzone.mjs                       # the terminal meter; --watch, --json
+node smartzone/bin/smartzone.mjs install --dry-run   # show the exact settings change; --level read|handover; --settings <path>
+node smartzone/bin/smartzone.mjs uninstall           # put the backed-up settings back, byte for byte
 npm run test:smartzone
 ```
+
+- **Install** writes the absolute path to Node into each command and keeps a byte-exact copy of the old settings in
+  the state folder. Read level adds only the status line; Handover level also adds the hook, `bin/hook.mjs`, after the
+  person's own hooks. Uninstall refuses if the settings changed after install.
+- **The guard** stays read-only until the level is Handover, and then asks: it never types into a terminal. Auto mode
+  needs the watcher and terminal drivers (GML-S07).

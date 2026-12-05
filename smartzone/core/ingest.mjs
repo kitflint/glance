@@ -151,6 +151,16 @@ export function ingest(kind, input, { env = process.env, now = new Date().toISOS
   if (!record.projectRoot && projectRoot) { record.projectRoot = projectRoot; record.projectName = nameOf(projectRoot); }
   if (!record.transcriptPath && transcriptPath) record.transcriptPath = transcriptPath;
 
+  if (kind === 'statusline') record.events.statusLineAt = now; // the headless rule (section 5)
+  else {
+    // The hook environment: CLAUDE_PID ties sessions to their process (5, 10.7); the terminal id is for GML-S07.
+    const pid = Number(env.CLAUDE_PID);
+    if (Number.isInteger(pid) && pid > 0) record.process.claudePid = pid;
+    const terminal = [['hc', env.HC_TERMINAL_ID], ['herdr', env.HERDR_PANE_ID], ['tmux', env.TMUX_PANE]]
+      .find(([, id]) => typeof id === 'string' && /^[%A-Za-z0-9_.:-]{1,64}$/.test(id));
+    if (terminal) record.terminal = { driver: terminal[0], id: terminal[1] };
+  }
+
   let statusLine;
   switch (kind) {
     case 'statusline': statusLine = applyStatusLine(record, input, now); break;

@@ -11,6 +11,7 @@
   "agent_id": "a000000000014",
   "agent_type": "",
   "stop_hook_active": false,
-  "background_tasks": []
+  "background_tasks": [],
+  "session_crons": []
  }
 }

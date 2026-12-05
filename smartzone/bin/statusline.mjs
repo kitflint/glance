@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
 import { readJsonPrivate } from '../core/atomic.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
@@ -14,6 +15,7 @@ import { readUserSettings } from '../core/settings.mjs';
 import { present } from '../core/format.mjs';
 
 const ownCommand = /smartzone[\\/]+bin[\\/]+statusline\.mjs/;
+const ownPath = fileURLToPath(import.meta.url); // the folder may have any name
 
 function readStdin(limit = 1024 * 1024) {
   return new Promise((resolve) => {
@@ -35,7 +37,7 @@ export function previousCommand(folder) {
   const newest = readdirSync(backups).filter((n) => /^settings-[0-9TZ:.-]+\.json$/.test(n)).sort().pop();
   if (!newest) return undefined;
   const command = readJsonPrivate(join(backups, newest), 1024 * 1024)?.statusLine?.command;
-  return typeof command === 'string' && command.trim() && !ownCommand.test(command) ? command : undefined;
+  return typeof command === 'string' && command.trim() && !ownCommand.test(command) && !command.includes(ownPath) ? command : undefined;
 }
 
 function runPrevious(command, raw, cwd) {

@@ -16,6 +16,7 @@
     "id": "bg1",
     "status": "running"
    }
-  ]
+  ],
+  "session_crons": []
  }
 }

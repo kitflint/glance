@@ -9,6 +9,7 @@
   "hook_event_name": "Stop",
   "prompt_id": "00000000-0000-4000-8000-000000000043",
   "stop_hook_active": false,
-  "background_tasks": []
+  "background_tasks": [],
+  "session_crons": []
  }
 }
