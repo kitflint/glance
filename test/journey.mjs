@@ -301,6 +301,27 @@ try {
   await save(task);
   await page.getByRole('button', { name: 'Review the local report', exact: true }).waitFor();
 
+  stage = 'GML-U04: the whole card opens the task, the status is a word and an edge, and cards group by status';
+  const card = page.locator('#task-list .ticket').filter({ hasText: 'Review the local report' });
+  assert.match(await card.getAttribute('class'), /\bstatus-in-progress\b/);
+  await card.locator('.pill', { hasText: /^In progress$/ }).waitFor();
+  assert.equal(await card.locator('.task-title').evaluate((element) => getComputedStyle(element).borderTopStyle), 'none', 'the title is not a box');
+  const box = await card.boundingBox();
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height - 8); // away from the title text
+  const opened = page.getByRole('dialog', { name: 'Review the local report', exact: true });
+  await opened.waitFor();
+  await opened.getByRole('button', { name: 'Close', exact: true }).click();
+  await opened.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Group by status', exact: true }).click();
+  await page.getByRole('heading', { name: 'In progress · 1', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Group by status', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: 'Group by status', exact: true }).click();
+  assert.equal(await page.locator('#task-list .card-group').count(), 0);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Group by status', exact: true }).isVisible(), false);
+  await page.locator('#task-list table.task-table').waitFor();
+  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+
   stage = 'clean tab authentication and stale edit comparison';
   const other = await context.newPage();
   await openPage(other, first.origin);

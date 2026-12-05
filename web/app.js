@@ -17,6 +17,7 @@ let confirmed = null;
 let screen;
 let view = 'overview';
 let layout = 'cards';
+let groupByStatus = false; // GML-U04: card view only
 let milestone = '';
 let workstream = '';
 let detail = null;
@@ -336,8 +337,23 @@ function taskLink(task, prefix = 'task') {
   return link;
 }
 
+// GML-U04: the title reads as plain bold text, the whole card opens the task (a stretched button), and the status is a
+// word plus a coloured edge. Cards can be grouped by status; the table view is unchanged.
+const statusGroups = ['Blocked', 'In progress', 'Needs review', 'Planned'];
+
 function taskCards(tasks) {
-  return node('div', 'cards', ...tasks.map((task) => node('article', 'ticket',
+  if (groupByStatus) {
+    return node('div', 'card-groups', ...statusGroups.map((status) => {
+      const inGroup = tasks.filter((task) => task.status === status);
+      if (!inGroup.length) return null;
+      return node('section', 'card-group', node('h4', 'card-group-title', status + ' · ' + inGroup.length), cardGrid(inGroup));
+    }));
+  }
+  return cardGrid(tasks);
+}
+
+function cardGrid(tasks) {
+  return node('div', 'cards', ...tasks.map((task) => node('article', 'ticket status-' + (statusStyle[task.status] ?? 'planned'),
     taskLink(task),
     node('div', 'ticket-meta', pill(task.status), reviewPill(task.id), githubChip(task), node('span', '', task.priority), node('span', '', task.owner || 'Unassigned')),
     task.description ? node('p', 'excerpt', task.description) : null,
@@ -2577,9 +2593,15 @@ for (const mode of ['cards', 'table']) {
     layout = mode;
     pressed(id('cards-mode'), mode === 'cards');
     pressed(id('table-mode'), mode === 'table');
+    id('group-status').hidden = mode === 'table';
     renderTasks();
   });
 }
+id('group-status').addEventListener('click', () => {
+  groupByStatus = !groupByStatus;
+  pressed(id('group-status'), groupByStatus);
+  renderTasks();
+});
 for (const [element, kind] of [
   ['edit-project', 'project.edit'], ['add-task', 'task.add'], ['add-milestone', 'milestone.add'],
   ['add-workstream', 'workstream.add'], ['add-evidence', 'evidence.add'],
