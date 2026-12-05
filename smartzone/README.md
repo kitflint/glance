@@ -31,6 +31,10 @@ npm run test:smartzone
 - **The Sessions strip** is also under the Glance board header. It reads the state folder after the privacy check,
   shows no paths, and polls every 2 s while the tab is visible. Its only write is a handover request for a live
   session (`requests/<id>.json`), and session data never enters a board, export or backup.
+- **Pop out and notices.** In Chrome and Edge, **Pop out** opens the strip in a small window that stays on top
+  (Document Picture-in-Picture; other browsers do not show the button). Desktop notices are off unless `user.json` has
+  `"notices": true`; the page then asks the browser's permission only when you click **Turn on desktop notices**, and
+  notices each leaving-soon or hand-over moment once. Notices come from an open Glance or `--ui` page; nothing else runs.
 - **Leaving soon and cold.** While a large session's cache is Cooling, the status line, meter and strip offer a
   handover with both costs. In a project listed in `holdColdResume`, the first prompt to a cold, large session is held
   once with M7; pressing Enter again sends it. SmartZone never sends a message to keep a cache warm.

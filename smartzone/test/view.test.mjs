@@ -114,6 +114,14 @@ test('no state folder: no sessions, and nothing is created; a folder that is not
   }
 });
 
+test('GML-S17: desktop notices are off unless user.json turns them on', (t) => {
+  const s = setup(t);
+  reading(s, ids[0], 60000, 50);
+  assert.equal(sessionsView({ env: s.env, now }).notices, false);
+  writeJsonAtomic(s.dir, 'user.json', { schema: 1, level: 'handover', notices: true });
+  assert.equal(sessionsView({ env: s.env, now }).notices, true);
+});
+
 test('requestHandover writes only the request file, for an existing, live session where the guard can ask', (t) => {
   const s = setup(t);
   reading(s, ids[0], 320000, 6);

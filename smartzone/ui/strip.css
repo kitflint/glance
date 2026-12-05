@@ -27,6 +27,12 @@
 .session-popup p { margin: 0 0 6px; }
 .session-popup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .session-popup-button { padding: .25rem .6rem; }
+.sessions-popout, .sessions-notices { padding: .2rem .7rem; }
+.sessions-notices[hidden] { display: none; }
+/* GML-S17: the pop-out window's compact strip (Document Picture-in-Picture). */
+.sessions.compact { margin: 6px; font: 14px/1.35 system-ui, sans-serif; color: #171717; }
+.sessions.compact .session-tile { flex-basis: 11.5rem; }
+.sessions.compact .session-mark-label, .sessions.compact .session-tool { display: none; }
 @media (max-width: 640px) {
   .session-tile { flex-basis: 82vw; }
   .session-popup { width: 100%; box-sizing: border-box; }

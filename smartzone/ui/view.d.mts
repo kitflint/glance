@@ -8,6 +8,6 @@ export type SessionTile = {
   dollars: Record<string, string> | null; rank: number;
 };
 export function sessionsView(options?: { env?: NodeJS.ProcessEnv; now?: number }):
-  { ok: true; sessions: SessionTile[] } | { ok: false; message: string };
+  { ok: true; sessions: SessionTile[]; notices?: boolean } | { ok: false; message: string };
 export function requestHandover(options: { env?: NodeJS.ProcessEnv; sessionId: unknown; now?: number }):
   { ok: true; message: string } | { ok: false; status: number; message: string };

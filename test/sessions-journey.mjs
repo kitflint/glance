@@ -53,6 +53,17 @@ try {
   });
   let outbound = 0;
   await context.route('**/*', (route) => (new URL(route.request().url()).origin === ready.origin ? route.continue() : (outbound++, route.abort())));
+  // A recording stand-in for the Notification API, so the journey sees exactly what would be shown, and when it asks.
+  await context.addInitScript(() => {
+    window.__notices = [];
+    window.__permissionAsked = 0;
+    class FakeNotification {
+      static permission = 'default';
+      static async requestPermission() { window.__permissionAsked += 1; FakeNotification.permission = 'granted'; return 'granted'; }
+      constructor(title, options) { window.__notices.push({ title, body: options?.body }); }
+    }
+    Object.defineProperty(window, 'Notification', { value: FakeNotification, configurable: true });
+  });
   const page = context.pages()[0] ?? await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.name));
@@ -70,6 +81,29 @@ try {
   await small.getByText('Efficient', { exact: true }).waitFor();
   assert.equal(await strip.locator('.session-tile').first().getAttribute('data-session-id'), ids[0], 'the urgent session first');
   await strip.getByText('2 sessions · 1 needs attention').waitFor();
+
+  stage = 'GML-S17: notices are off by default: no button and no notice';
+  assert.equal(await strip.getByRole('button', { name: 'Turn on desktop notices' }).isVisible(), false);
+  assert.equal(await page.evaluate(() => window.__notices.length), 0);
+
+  stage = 'GML-S17: with notices on, the page asks only from a click, then notices the leaving-soon session once';
+  writeJsonAtomic(state, 'user.json', { schema: 1, level: 'handover', notices: true });
+  const allow = strip.getByRole('button', { name: 'Turn on desktop notices' });
+  await allow.waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__permissionAsked), 0, 'never asked without a click');
+  await allow.click();
+  await page.waitForFunction(() => window.__notices.length === 1, null, { timeout: 5000 });
+  await page.waitForTimeout(2500);
+  const notices = await page.evaluate(() => window.__notices);
+  assert.deepEqual(notices, [{ title: 'SmartZone', body: 'big-refactor: leaving soon. Hand over now for about 1× a normal message.' }]);
+  assert.equal(JSON.stringify(notices).includes(fixture), false, 'no path in a notice');
+
+  stage = 'GML-S17: Pop out opens an always-on-top window with the same tiles';
+  await strip.getByRole('button', { name: 'Pop out' }).click();
+  await page.waitForFunction(() => window.documentPictureInPicture?.window?.document.querySelectorAll('.session-tile').length === 2, null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => documentPictureInPicture.window.document.querySelector('.session-tile .session-state').textContent), 'Hand over');
+  await page.evaluate(() => documentPictureInPicture.window.close());
+  await page.waitForFunction(() => !window.documentPictureInPicture.window, null, { timeout: 5000 });
 
   stage = 'the leaving-soon pop-up and its button say what really happens';
   const popup = strip.getByRole('group', { name: 'Leaving soon: big-refactor' });

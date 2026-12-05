@@ -117,7 +117,7 @@ export function sessionsView({ env = process.env, now = Date.now() } = {}) {
   }
   const late = (t) => (t.ended ? 2 : t.quiet ? 1 : 0);
   tiles.sort((a, b) => late(a) - late(b) || a.rank - b.rank || a.project.localeCompare(b.project));
-  return { ok: true, sessions: tiles };
+  return { ok: true, sessions: tiles, notices: user.notices === true }; // GML-S17: desktop notices, off by default (D8)
 }
 
 /** Glance's only write (contract 12): a handover request for an existing, live session. */
