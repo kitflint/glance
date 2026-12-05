@@ -3,7 +3,7 @@ export type SessionTile = {
   id: string; project: string; tool: string; model: string; state: string; size: string;
   fill: number | null; mark: { at: number; label: string } | null;
   cache: { state: string; line: string; minutesLeft: number | null; expiresAt: string | null; coolingMinutes: number };
-  quiet: boolean; ended: boolean; guard: string | null; canAsk: boolean;
+  quiet: boolean; ended: boolean; guard: string | null; guardText: string | null; canAsk: boolean;
   popup: { kind: 'leaving' | 'cold'; text: string; canAsk?: boolean; note?: string; fresh?: string } | null;
   dollars: Record<string, string> | null; rank: number;
 };

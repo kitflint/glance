@@ -12,6 +12,7 @@
 .session-card p, .session-card h3 { margin: 0; }
 .session-name { font-size: .98rem; }
 .session-tool, .session-cache, .session-size, .session-mark-label, .session-life { color: var(--muted); font-size: .86rem; }
+.session-guard { font-size: .86rem; font-weight: 600; margin-top: 2px !important; }
 .session-state { font-weight: 700; margin-block: 2px !important; }
 .session-bar { position: relative; height: 8px; border-radius: 4px; background: #e5e5e5; margin-block: 5px 2px; }
 .session-fill { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 4px; background: #404040; }

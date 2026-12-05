@@ -97,7 +97,7 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
     const card = el('article', 'session-card');
     card.tabIndex = 0;
     const cacheText = liveCache(s.cache, t);
-    card.setAttribute('aria-label', `${s.project}, ${s.state}, ${s.size}, ${cacheText}${s.quiet ? ', quiet' : ''}${s.ended ? ', ended' : ''}`);
+    card.setAttribute('aria-label', `${s.project}, ${s.state}, ${s.size}, ${cacheText}${s.guardText ? `, ${s.guardText}` : ''}${s.quiet ? ', quiet' : ''}${s.ended ? ', ended' : ''}`);
     card.append(el('h3', 'session-name', s.project), el('p', 'session-tool', `${s.tool} · ${s.model}`), el('p', 'session-state', s.state));
     const barBox = el('div', 'session-bar');
     if (s.fill !== null) {
@@ -115,6 +115,7 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
     card.append(barBox);
     if (s.mark) card.append(el('p', 'session-mark-label', `Mark: ${s.mark.label}`));
     card.append(el('p', 'session-cache', cacheText), el('p', 'session-size', s.size));
+    if (s.guardText) card.append(el('p', 'session-guard', s.guardText[0].toUpperCase() + s.guardText.slice(1)));
     if (s.ended) card.append(el('p', 'session-life', 'Ended'));
     else if (s.quiet) card.append(el('p', 'session-life', 'Quiet'));
     item.append(card);

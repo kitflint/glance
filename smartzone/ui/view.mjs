@@ -16,6 +16,7 @@ import { claudeCodeProfile, loadProfiles, modelProfile } from '../core/profiles.
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { resolveHandoverPath } from '../core/verify.mjs';
 import { verifiedHandover } from '../core/cold.mjs';
+import { guardNote } from '../core/format.mjs';
 
 const k = (tokens) => `${Math.round(tokens / 1000)}K`;
 const ttlKey = (seconds) => (seconds === 3600 ? '1h' : seconds === 300 ? '5m' : undefined);
@@ -91,6 +92,7 @@ export function tileOf(record, { now, user, profiles, folder }) {
     cache: { state: cache.state, line: cacheLine(cache), minutesLeft: cache.minutesLeft ?? null, expiresAt: cache.minutesLeft ? record.cache.expiresAt : null, coolingMinutes: user.coolingMinutes },
     quiet: life.quiet, ended: !!record.ended,
     guard: guard?.state ?? null,
+    guardText: guardNote(guard, user.level).replace(/^ · /, '') || null, // GML-S08: the strip states the reason
     canAsk: ask,
     popup: popup ?? null,
     dollars: costs?.dollars ?? null,
