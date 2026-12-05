@@ -39,7 +39,9 @@ async function fixture(t: TestContext) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'glance-sessions-board-')));
   const state = realpathSync.native(mkdtempSync(join(tmpdir(), 'glance-sessions-state-')));
   const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'glance-sessions-project-')));
-  t.after(() => { for (const p of [root, state, project]) rmSync(p, { recursive: true, force: true }); });
+  let stop: () => Promise<unknown> | unknown = () => {};
+  // Stop the host (which holds the board's database open) before removing the folders.
+  t.after(async () => { await stop(); for (const p of [root, state, project]) rmSync(p, { recursive: true, force: true }); });
   const env = { ...process.env, SMARTZONE_STATE_DIR: state };
   writeJsonAtomic(state, 'user.json', { schema: 1, level: 'handover' });
   const result = ingest('statusline', {
@@ -50,7 +52,7 @@ async function fixture(t: TestContext) {
   }, { env }) as { ok: boolean };
   assert.equal(result.ok, true);
   const host = await startHost(root, { githubConfig: null, smartzoneEnv: env });
-  t.after(() => host.stop());
+  stop = () => host.stop();
   const code = new URLSearchParams(new URL(host.launchUrl).hash.slice(1)).get('launch')!;
   const session = await call(host.origin, '/api/session', { method: 'POST', headers: { Origin: host.origin }, body: { launchCode: code } });
   const auth = { Authorization: 'Bearer ' + session.body.token };
@@ -100,4 +102,21 @@ test('a state folder that is not private is refused, and the board never holds s
     assert.deepEqual(r.body, { ok: false, message: 'State folder is not private' });
     chmodSync(state, 0o700);
   }
+});
+
+test('GML-U10: a session in one of the board\'s folders is marked thisBoard, and no folder path is sent', async (t) => {
+  const { host, auth, project } = await fixture(t);
+  const headers = { ...auth, Origin: host.origin };
+  const init = await call(host.origin, '/api/initialize', { method: 'POST', headers, body: { kind: 'blank', name: 'Linked' } });
+  assert.equal(init.status, 200, JSON.stringify(init.body));
+  const before = await call(host.origin, '/api/sessions', { headers: auth });
+  assert.equal(before.body.sessions[0].thisBoard, false);
+  const changed = await call(host.origin, '/api/change', { method: 'POST', headers, body: {
+    boardId: init.body.snapshot.boardId, expectedVersion: init.body.version, operation: { type: 'project.edit', fields: { folders: [project] } },
+  } });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  const after = await call(host.origin, '/api/sessions', { headers: auth });
+  assert.equal(after.body.sessions[0].thisBoard, true);
+  const text = JSON.stringify(after.body);
+  assert.equal(text.includes(project) || text.includes(project.replace(/\\/g, '\\\\')), false);
 });

@@ -27,6 +27,7 @@
 .session-popup p { margin: 0 0 6px; }
 .session-popup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .session-popup-button { padding: .25rem .6rem; }
+.session-board { margin: 0; font-size: .8rem; font-weight: 600; color: #1d4ed8; }
 .sessions-popout, .sessions-notices { padding: .2rem .7rem; }
 .sessions-notices[hidden] { display: none; }
 /* GML-S17: the pop-out window's compact strip (Document Picture-in-Picture). */

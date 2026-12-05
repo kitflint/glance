@@ -5,9 +5,10 @@ export type SessionTile = {
   cache: { state: string; line: string; minutesLeft: number | null; expiresAt: string | null; coolingMinutes: number };
   quiet: boolean; ended: boolean; guard: string | null; guardText: string | null; canAsk: boolean;
   popup: { kind: 'leaving' | 'cold'; text: string; canAsk?: boolean; note?: string; fresh?: string } | null;
-  dollars: Record<string, string> | null; rank: number;
+  dollars: Record<string, string> | null; rank: number; thisBoard: boolean;
 };
-export function sessionsView(options?: { env?: NodeJS.ProcessEnv; now?: number }):
+export function inFolders(root: unknown, folders: unknown, platform?: string): boolean;
+export function sessionsView(options?: { env?: NodeJS.ProcessEnv; now?: number; boardFolders?: string[] }):
   { ok: true; sessions: SessionTile[]; notices?: boolean } | { ok: false; message: string };
 export function requestHandover(options: { env?: NodeJS.ProcessEnv; sessionId: unknown; now?: number }):
   { ok: true; message: string } | { ok: false; status: number; message: string };

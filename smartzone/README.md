@@ -31,6 +31,9 @@ npm run test:smartzone
 - **The Sessions strip** is also under the Glance board header. It reads the state folder after the privacy check,
   shows no paths, and polls every 2 s while the tab is visible. Its only write is a handover request for a live
   session (`requests/<id>.json`), and session data never enters a board, export or backup.
+- **This board.** In Glance, **Edit project** can list the project folders the board tracks. Sessions in those folders
+  come first in the strip, marked **This board**. The folders are kept in the board and its private backups, never in a
+  public report, and the strip's data never carries them. An older Glance build cannot open a board that has folders set.
 - **Pop out and notices.** In Chrome and Edge, **Pop out** opens the strip in a small window that stays on top
   (Document Picture-in-Picture; other browsers do not show the button). Desktop notices are off unless `user.json` has
   `"notices": true`; the page then asks the browser's permission only when you click **Turn on desktop notices**, and

@@ -28,6 +28,7 @@ type Project = {
   stage: typeof stages[number];
   focusTaskId: string | null;
   nextActions: string[];
+  folders?: string[]; // GML-U10: optional; private (backups), never in a public report
 };
 type Group = { id: string; title: string };
 type Criterion = { id: string; requirement: string; evidenceIds: string[] };
@@ -140,6 +141,21 @@ type Captured = { current?: BoardRow; predecessor?: BoardRow; valid: boolean };
 type Input = Record<string, unknown>;
 
 const projectKeys = ['name', 'goal', 'stage', 'focusTaskId', 'nextActions'];
+const projectEditKeys = [...projectKeys, 'folders'];
+
+/** GML-U10: an absolute Windows or POSIX folder path, with no control characters at all. */
+function folderPath(value: unknown, field: string): string {
+  const path = text(value, field, 1, 1024);
+  const absolute = /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\]/.test(path) || path.startsWith('/');
+  if (/[\u0000-\u001f]/.test(path) || !absolute) invalid(field, 'Expected an absolute folder path.');
+  return path;
+}
+
+function folderList(value: unknown, field: string): string[] {
+  const folders = list(value, field, 20, folderPath);
+  if (new Set(folders).size !== folders.length) invalid(field, 'Duplicate folder.');
+  return folders;
+}
 const taskEditKeys = [
   'title', 'description', 'owner', 'priority', 'status', 'milestoneId', 'workstreamId',
   'prerequisites', 'blockers', 'evidenceIds',
@@ -1355,7 +1371,7 @@ function normalizeSnapshot(value: unknown): Snapshot {
     ...(schemaVersion === 3 || schemaVersion === 4 ? ['github'] : []),
     ...(schemaVersion === 4 ? ['publication'] : []),
   ]);
-  const project = fields(entry.project, 'project', projectKeys);
+  const project = fields(entry.project, 'project', projectEditKeys, projectKeys);
   const common: SnapshotFields = {
     boardId: id(entry.boardId, 'b_', 'boardId'),
     generation: id(entry.generation, '', 'generation'),
@@ -1367,6 +1383,7 @@ function normalizeSnapshot(value: unknown): Snapshot {
       stage: choice(project.stage, 'project.stage', stages),
       focusTaskId: nullableId(project.focusTaskId, 't_', 'project.focusTaskId'),
       nextActions: list(project.nextActions, 'project.nextActions', 3, (item, at) => text(item, at, 1, 500)),
+      ...(Object.hasOwn(project, 'folders') ? { folders: folderList(project.folders, 'project.folders') } : {}),
     },
     milestones: list(entry.milestones, 'milestones', 100, (item, at) => group(item, at, 'm_')),
     workstreams: list(entry.workstreams, 'workstreams', 100, (item, at) => group(item, at, 'w_')),
@@ -1495,7 +1512,7 @@ function apply(snapshot: Snapshot, operation: unknown): CreatedIds {
   switch (type) {
     case 'project.edit': {
       fields(entry, 'operation', ['type', 'fields']);
-      Object.assign(snapshot.project, patch(entry.fields, 'operation.fields', projectKeys));
+      Object.assign(snapshot.project, patch(entry.fields, 'operation.fields', projectEditKeys));
       return {};
     }
     case 'milestone.add':

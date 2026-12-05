@@ -240,6 +240,13 @@ export async function startHost(root: string, options?: {
     server.closeIdleConnections();
   }
 
+  /** GML-U10: the board's project folders, used only to mark sessions; none while the board is unreadable. */
+  function boardFolders(): string[] {
+    if (recoveryFailure) return [];
+    const current = board.read();
+    return 'error' in current || !current.initialized ? [] : current.snapshot.project.folders ?? [];
+  }
+
   function sendBoard(res: ServerResponse, result: object | Failure): void {
     if ('error' in result) {
       const error = result as Failure;
@@ -356,7 +363,7 @@ export async function startHost(root: string, options?: {
       return;
     }
     if (method === 'GET') {
-      if (path === '/api/sessions') reply(res, 200, sessionsView({ env: smartzoneEnv }));
+      if (path === '/api/sessions') reply(res, 200, sessionsView({ env: smartzoneEnv, boardFolders: boardFolders() }));
       else if (path === '/api/board') sendBoard(res, recoveryFailure ?? board.read());
       else sendBoard(res, board.recoverySnapshot());
       return;

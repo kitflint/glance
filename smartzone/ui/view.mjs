@@ -100,8 +100,17 @@ export function tileOf(record, { now, user, profiles, folder }) {
   };
 }
 
-/** Every visible session, most urgent first; quiet and ended ones last. */
-export function sessionsView({ env = process.env, now = Date.now() } = {}) {
+/** GML-U10: is `root` one of the board's folders or inside one? Separators and, on Windows, case are normalised. */
+export function inFolders(root, folders, platform = process.platform) {
+  if (typeof root !== 'string' || !root || !Array.isArray(folders)) return false;
+  const norm = (p) => { let s = String(p).replace(/\\/g, '/').replace(/\/+$/, ''); if (platform === 'win32') s = s.toLowerCase(); return s; };
+  const r = norm(root);
+  return folders.some((f) => { const d = norm(f); return !!d && (r === d || r.startsWith(d + '/')); });
+}
+
+/** Every visible session, this board's live ones first, then most urgent; quiet and ended ones last. Only the yes or no
+ * of a folder match leaves this function, never a folder path (GML-U10). */
+export function sessionsView({ env = process.env, now = Date.now(), boardFolders = [] } = {}) {
   const r = readableFolder(env);
   if (!r.ok) return { ok: false, message: r.message };
   if (!r.folder || !existsSync(join(r.folder, 'sessions'))) return { ok: true, sessions: [] };
@@ -113,10 +122,10 @@ export function sessionsView({ env = process.env, now = Date.now() } = {}) {
     if (!validSessionId(id)) continue;
     const record = readJsonPrivate(join(r.folder, 'sessions', name));
     if (record?.schema !== 1 || lifeOf(record, now).hidden) continue;
-    tiles.push(tileOf(record, { now, user, profiles, folder: r.folder }));
+    tiles.push({ ...tileOf(record, { now, user, profiles, folder: r.folder }), thisBoard: inFolders(record.projectRoot, boardFolders) });
   }
   const late = (t) => (t.ended ? 2 : t.quiet ? 1 : 0);
-  tiles.sort((a, b) => late(a) - late(b) || a.rank - b.rank || a.project.localeCompare(b.project));
+  tiles.sort((a, b) => late(a) - late(b) || Number(b.thisBoard) - Number(a.thisBoard) || a.rank - b.rank || a.project.localeCompare(b.project));
   return { ok: true, sessions: tiles, notices: user.notices === true }; // GML-S17: desktop notices, off by default (D8)
 }
 

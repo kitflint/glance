@@ -9,7 +9,7 @@ import { tempState } from './helpers.mjs';
 import { ingest } from '../core/ingest.mjs';
 import { writeJsonAtomic } from '../core/atomic.mjs';
 import { requestLive } from '../core/guard-store.mjs';
-import { requestHandover, sessionsView } from '../ui/view.mjs';
+import { inFolders, requestHandover, sessionsView } from '../ui/view.mjs';
 
 const ids = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b', 'cccccccc-0000-4000-8000-00000000000c', 'dddddddd-0000-4000-8000-00000000000d'];
 const now = Date.now();
@@ -120,6 +120,27 @@ test('GML-S17: desktop notices are off unless user.json turns them on', (t) => {
   assert.equal(sessionsView({ env: s.env, now }).notices, false);
   writeJsonAtomic(s.dir, 'user.json', { schema: 1, level: 'handover', notices: true });
   assert.equal(sessionsView({ env: s.env, now }).notices, true);
+});
+
+test('GML-U10: folder matching is exact or nested, never a sibling with the same prefix', () => {
+  assert.equal(inFolders('D:\\Work\\app', ['d:/work/app/'], 'win32'), true, 'case and separators on Windows');
+  assert.equal(inFolders('D:\\Work\\app\\sub', ['D:\\Work\\app'], 'win32'), true, 'nested');
+  assert.equal(inFolders('D:\\Work\\app-two', ['D:\\Work\\app'], 'win32'), false, 'same prefix, other folder');
+  assert.equal(inFolders('/home/me/App', ['/home/me/app'], 'linux'), false, 'case matters on Linux');
+  assert.equal(inFolders('/home/me/app/x', ['/home/me/app'], 'linux'), true);
+  assert.equal(inFolders(undefined, ['/home/me/app'], 'linux'), false);
+});
+
+test('GML-U10: this board\'s live sessions come first, marked, with no folder path in the reply', (t) => {
+  const s = setup(t);
+  const mine = join(s.root, 'mine');
+  mkdirSync(mine);
+  reading(s, ids[0], 350000, 50);       // Overdue, elsewhere
+  reading(s, ids[1], 60000, 50, mine);  // Efficient, this board
+  const v = sessionsView({ env: s.env, now, boardFolders: [mine] });
+  assert.deepEqual(v.sessions.map((x) => [x.id, x.thisBoard]), [[ids[1], true], [ids[0], false]]);
+  assert.equal(JSON.stringify(v).includes(mine), false);
+  assert.deepEqual(sessionsView({ env: s.env, now }).sessions.map((x) => x.thisBoard), [false, false]);
 });
 
 test('requestHandover writes only the request file, for an existing, live session where the guard can ask', (t) => {

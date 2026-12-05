@@ -717,12 +717,13 @@ function specification(kind, target, state) {
   switch (kind) {
     case 'project.edit':
       return {
-        title: 'Edit project', saved: snapshot.project, fields: [
+        title: 'Edit project', saved: { ...snapshot.project, folders: snapshot.project.folders ?? [] }, fields: [
           textField('name', 'Project name', 200, { required: true }),
           textField('goal', 'Goal', 16000, { area: true }),
           choice('stage', 'Stage', stages),
           references('focusTaskId', 'Focus task', snapshot.tasks, 'None selected'),
           textField('nextActions', 'Next actions', 500, { listLimit: 3, item: 'Next action' }),
+          textField('folders', 'Project folders on this computer (private: kept in backups, never in a public report)', 1024, { listLimit: 20, item: 'Folder' }),
         ],
       };
     case 'milestone.add':

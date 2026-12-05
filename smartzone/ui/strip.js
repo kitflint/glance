@@ -163,8 +163,10 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
     const card = el('article', 'session-card');
     card.tabIndex = 0;
     const cacheText = liveCache(s.cache, t);
-    card.setAttribute('aria-label', `${s.project}, ${s.state}, ${s.size}, ${cacheText}${s.guardText ? `, ${s.guardText}` : ''}${s.quiet ? ', quiet' : ''}${s.ended ? ', ended' : ''}`);
-    card.append(el('h3', 'session-name', s.project), el('p', 'session-tool', `${s.tool} · ${s.model}`), el('p', 'session-state', s.state));
+    card.setAttribute('aria-label', `${s.project}${s.thisBoard ? ', this board' : ''}, ${s.state}, ${s.size}, ${cacheText}${s.guardText ? `, ${s.guardText}` : ''}${s.quiet ? ', quiet' : ''}${s.ended ? ', ended' : ''}`);
+    card.append(el('h3', 'session-name', s.project));
+    if (s.thisBoard) card.append(el('p', 'session-board', 'This board'));
+    card.append(el('p', 'session-tool', `${s.tool} · ${s.model}`), el('p', 'session-state', s.state));
     const barBox = el('div', 'session-bar');
     if (s.fill !== null) {
       const fill = el('span', 'session-fill');

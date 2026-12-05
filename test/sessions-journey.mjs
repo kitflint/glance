@@ -131,6 +131,20 @@ try {
   await strip.getByRole('button', { name: 'Show' }).click();
   await strip.locator('#session-tiles').waitFor();
 
+  stage = 'GML-U10: a board linked to a project folder puts that session first, marked This board';
+  await page.getByLabel('Project name', { exact: true }).fill('Sessions board');
+  await page.getByRole('button', { name: 'Create blank board', exact: true }).click();
+  await page.getByRole('heading', { name: 'Sessions board', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Edit project', exact: true }).click();
+  const projectForm = page.getByRole('dialog', { name: 'Edit project' });
+  await projectForm.getByRole('button', { name: 'Add folder', exact: true }).click();
+  await projectForm.getByLabel('Folder 1', { exact: true }).fill(join(fixture, 'projects', 'small-fix'));
+  await projectForm.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await projectForm.waitFor({ state: 'hidden' });
+  await small.getByText('This board', { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await strip.locator('.session-tile').first().getAttribute('data-session-id'), ids[1], 'this board first');
+  assert.equal(await big.getByText('This board', { exact: true }).count(), 0);
+
   stage = 'at 390 px the tiles scroll sideways and nothing overflows the page';
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
