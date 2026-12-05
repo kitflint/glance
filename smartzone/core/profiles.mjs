@@ -30,11 +30,19 @@ export function modelProfile(profiles, modelId) {
         write: valueOf(m.cacheWriteMult),
         read: valueOf(m.cacheReadMult),
         steps: valueOf(m.priceSteps) ?? [],
+        inputPricePerMTok: typeof valueOf(m.inputPricePerMTok) === 'number' ? valueOf(m.inputPricePerMTok) : undefined,
         checkedOn: m.cacheReadMult?.checkedOn,
+        priceCheckedOn: m.inputPricePerMTok?.checkedOn ?? undefined,
       };
     }
   }
   return undefined;
+}
+
+/** F, the fixed first-request content (contract 9.2): 54,000 new tokens until a machine is measured. */
+function fixedOf(v) {
+  const ok = (n) => typeof n === 'number' && n >= 0;
+  return v && ok(v.new) && ok(v.cached) ? { new: v.new, cached: v.cached } : { new: 54000, cached: 0 };
 }
 
 export function claudeCodeProfile(profiles) {
@@ -45,5 +53,6 @@ export function claudeCodeProfile(profiles) {
     testedVersions: Array.isArray(t.autoCompact?.testedVersions) ? t.autoCompact.testedVersions : [],
     handoverReserve: valueOf(t.handoverReserveTokens) ?? 30000,
     sharedPrefix: valueOf(t.sharedPrefixTokens) ?? null,
+    fixed: fixedOf(valueOf(t.fixedFirstRequestTokens)),
   };
 }

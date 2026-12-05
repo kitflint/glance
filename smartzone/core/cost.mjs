@@ -1,6 +1,6 @@
-// The cost of the next message, in times a normal message (contract 9.2). Only the parts the status line and the
-// meter need; GML-S14 adds the fresh-start cost and API-equivalent dollars. Costs are weighted tokens: a token at the
-// normal input price counts 1, so the price itself is never needed for a ratio.
+// The cost engine (contract 9.2): the next message warm and cold, and a fresh start from a handover, in tokens and in
+// times a normal message. Costs are weighted tokens: a token at the normal input price counts 1, so the price is
+// needed only for API-equivalent dollars, which are off unless showDollars is on (decision C6).
 
 /** The price-step multiplier for a request of T tokens; it multiplies every term of that request. */
 export function stepMultiplier(steps, context) {
@@ -45,4 +45,62 @@ export function nextMessage({ state, context, recache, ttl, model, sharedPrefix,
   const { warmNext, coldNext } = nextCosts({ context, recache, sharedPrefix: usable ? sharedPrefix : 0, write, read: model.read, steps: model.steps });
   const ratio = coldNext / warmNext;
   return { ratio, text: `${usable ? 'about' : 'up to about'} ${roundRatio(ratio)}` };
+}
+
+/** freshStart = w·(H + F_new) + r·F_cached (contract 9.2), with the price step taken at the new context size. */
+export function freshStartCost({ handover, fixedNew, fixedCached = 0, write, read, steps }) {
+  const m = stepMultiplier(steps, handover + fixedNew + fixedCached);
+  return (write * (handover + fixedNew) + read * fixedCached) * m;
+}
+
+const oldDataDays = 120;
+const dayMs = 86400000;
+
+/** API-equivalent dollars for weighted tokens (decision C6), only when showDollars is on and a price is known. */
+const dollarsOf = (weighted, price) => `about $${(weighted * price / 1e6).toFixed(2)} API-equivalent`;
+
+/**
+ * The three costs of contract 9.2 for one session: the next message warm, the next message cold, and a fresh start
+ * from a handover of `handover` tokens. An unknown model gives tokens only: no cost, no ratio, no dollars and no
+ * cache claim (9.1). A missing reading gives "No reading yet", never 0.
+ */
+export function costReport({
+  context, recache, sharedPrefix, sharedPrefixUsable = false, ttl = '5m', model, handover = 10000,
+  fixed = { new: 54000, cached: 0 }, showDollars = false, now = Date.now(),
+}) {
+  if (typeof context !== 'number' || !(context > 0)) return { tokens: null, reason: 'No reading yet' };
+  const write = model?.write?.[ttl];
+  if (!model || typeof write !== 'number' || typeof model.read !== 'number') return { tokens: { context }, unknownModel: true };
+  const usable = sharedPrefixUsable && typeof sharedPrefix === 'number';
+  const P = usable ? sharedPrefix : 0;
+  const R = typeof recache === 'number' ? recache : context;
+  const { warmNext, coldNext } = nextCosts({ context, recache: R, sharedPrefix: P, write, read: model.read, steps: model.steps });
+  const freshStart = freshStartCost({ handover, fixedNew: fixed.new, fixedCached: fixed.cached, write, read: model.read, steps: model.steps });
+  const report = {
+    tokens: { context, rewrittenIfCold: Math.max(0, R - P), freshStart: handover + fixed.new + fixed.cached },
+    weighted: { warmNext, coldNext, freshStart },
+    ratios: {
+      warmNext: { ratio: 1, text: 'about 1×' },
+      coldNext: { ratio: coldNext / warmNext, text: `${usable ? 'about' : 'up to about'} ${roundRatio(coldNext / warmNext)}` },
+      freshStart: { ratio: freshStart / warmNext, text: `about ${roundRatio(freshStart / warmNext)}` },
+    },
+    freshAgainstCold: {
+      ratio: coldNext / freshStart,
+      text: coldNext >= freshStart ? `about ${roundRatio(coldNext / freshStart)} cheaper` : 'not cheaper',
+    },
+    ttl,
+  };
+  const dates = [model.checkedOn, showDollars ? model.priceCheckedOn : undefined]
+    .filter(Boolean).map((d) => Date.parse(d)).filter((t) => t > 0);
+  if (dates.length && now - Math.min(...dates) > oldDataDays * dayMs) {
+    report.priceDataNote = `price data from ${new Date(Math.min(...dates)).toISOString().slice(0, 10)}`;
+  }
+  if (showDollars && typeof model.inputPricePerMTok === 'number') {
+    report.dollars = {
+      warmNext: dollarsOf(warmNext, model.inputPricePerMTok),
+      coldNext: dollarsOf(coldNext, model.inputPricePerMTok),
+      freshStart: dollarsOf(freshStart, model.inputPricePerMTok),
+    };
+  }
+  return report;
 }
