@@ -40,11 +40,11 @@ export function startSupported(): boolean {
 export const boardPath = isWindows ? win32 : posix;
 
 export const messages = isWindows ? {
-  usage: 'Usage: npm start -- --root <absolute local Windows directory>',
+  usage: 'Usage: npm start [-- [--root <absolute local Windows directory>] [--no-open]]',
   badRoot: 'Select an absolute local Windows directory.',
   unsupported: 'This system is not supported.', // never shown: Windows is not gated
 } : {
-  usage: 'Usage: npm start -- --root <absolute local directory>',
+  usage: 'Usage: npm start [-- [--root <absolute local directory>] [--no-open]]',
   badRoot: 'Select an absolute local directory.',
   unsupported: 'This system is not supported. Glance runs on Windows x64 and Linux x64 (glibc).',
 };
@@ -345,7 +345,7 @@ function sqliteErrcode(error: unknown): number | undefined {
  * POSIX chain rule, so nothing is created through a link or in a folder another user controls. A non-recursive mkdir
  * never follows a link in its last segment. Afterwards the whole path must pass the same rule.
  */
-function ensureLockFolder(directory: string, view: ChainView): boolean {
+export function ensurePrivateFolder(directory: string, view: ChainView): boolean {
   if (!directory.startsWith('/') || posix.normalize(directory) !== directory || directory.endsWith('/')) return false;
   const segments = directory.slice(1).split('/');
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
@@ -377,7 +377,7 @@ export function acquirePosixLock(directory: string, name: string, options: Posix
   const uid = process.getuid?.();
   if (uid === undefined || !/^[0-9a-f]{64}\.lock$/.test(name)) return 'unavailable';
   try {
-    if (!ensureLockFolder(directory, options.view ?? posixChainView())) return 'unavailable';
+    if (!ensurePrivateFolder(directory, options.view ?? posixChainView())) return 'unavailable';
     const folder = lstatSync(directory);
     if (!folder.isDirectory() || folder.isSymbolicLink() || folder.uid !== uid || (folder.mode & 0o777) !== 0o700) {
       return 'unavailable';

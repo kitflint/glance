@@ -40,7 +40,7 @@ Keep strict certificate verification enabled. Leave global Node, npm and system 
 
 Developer-operated checks ran the foreground `npm start` workflow on a synthetic board. On Windows they covered saving and reopening, private backup, local public JSON export, restoring into a separate directory and exiting through **Quit**. On Ubuntu 24.04 under WSLg, they covered the sample board, saving and reopening, the HTML, Markdown and JSON downloads, and **Quit**. Use the [first-use checklist](FIRST-USE-CHECKLIST.md) to record your own results. Independent first-user setup remains unverified.
 
-1. In the app directory, start the foreground process with your absolute board path.
+1. In the app directory, run `npm start`. With no folder given, Glance uses a private per-user board folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows; `$XDG_DATA_HOME/kitflint-glance/board`, or `~/.local/share/kitflint-glance/board`, on Linux) and makes it if it is missing; on Linux each new folder gets mode 0700 and must pass the folder rule below. To use your own board folder, pass its absolute path instead.
 
    Windows:
 
@@ -55,7 +55,7 @@ Developer-operated checks ran the foreground `npm start` workflow on a synthetic
    npm start -- --root "$HOME/boards/my-project"
    ~~~
 
-2. Open the printed link manually within two minutes. The full link contains a one-use launch code. Keep it private and out of logs, chats and issue reports. Piped output gives only the origin, and Glance does not launch a browser for you.
+2. In a terminal, Glance opens your browser on the launch link and prints the same link. If the browser did not open, open the link yourself within two minutes. Add `-- --no-open` to skip the browser. The full link contains a one-use launch code. Keep it private and out of logs, chats and issue reports. Piped output gives only the origin, and Glance then opens no browser.
 3. Choose **Create sample board** to explore synthetic tasks or enter a project name and choose **Create blank board**. For an existing private backup, see [Backup and recovery](BACKUP-RECOVERY.md).
 4. Add or edit a task and choose **Save changes**. Inspect the saved revision, task details, evidence and next actions on the dashboard. If another edit advanced the board, compare the draft and saved values, then reload or reapply deliberately. For an unknown save outcome, use **Compare with saved board** before sending another change.
 5. Choose **Prepare export** and save the full private JSON backup. For a shareable copy, use **Public report**, inspect the preview and confirm the exact snapshot before downloading. See [Export and restore](BACKUP-RECOVERY.md#export-and-restore).

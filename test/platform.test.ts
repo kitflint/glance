@@ -55,7 +55,7 @@ test('P06 platform gate and messages', () => {
   if (process.platform === 'darwin') assert.equal(currentPlatform(), undefined, 'macOS is on hold');
   assert.equal(macOSOnHold, true);
   if (isWindows) {
-    assert.equal(messages.usage, 'Usage: npm start -- --root <absolute local Windows directory>');
+    assert.equal(messages.usage, 'Usage: npm start [-- [--root <absolute local Windows directory>] [--no-open]]');
     assert.equal(messages.badRoot, 'Select an absolute local Windows directory.');
   } else if (process.platform === 'linux') {
     assert.doesNotMatch(messages.usage + messages.badRoot, /Windows/);

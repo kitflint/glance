@@ -29,7 +29,15 @@ npm --version    # 12.2.2
 npm ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
 ~~~
 
-Then start Glance with a separate, empty board directory. On Windows, use a local NTFS volume:
+Then start Glance:
+
+~~~sh
+npm start
+~~~
+
+Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows, `~/.local/share/kitflint-glance/board` on Linux), makes it if it is missing, and opens your browser. Add `-- --no-open` to skip the browser.
+
+To keep a board somewhere else, pass `--root`. On Windows, use a local NTFS volume:
 
 ~~~powershell
 npm start -- --root "D:/Boards/MyProject"
@@ -42,7 +50,7 @@ mkdir -p ~/boards/my-project && chmod 700 ~/boards/my-project
 npm start -- --root "$HOME/boards/my-project"
 ~~~
 
-Open the printed link within two minutes and keep it private: it carries a one-use launch code. The [Quickstart](docs/QUICKSTART.md) covers certificates, the Linux folder and keyring rules, restoring a backup and removing Glance.
+If the browser does not open, open the printed link within two minutes and keep it private: it carries a one-use launch code. The [Quickstart](docs/QUICKSTART.md) covers certificates, the Linux folder and keyring rules, restoring a backup and removing Glance.
 
 1. Edit and save a task. Workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), GitHub issue state and current human acceptance are separate. Use **Review task** to record what you checked.
 2. Use **Public report** to preview a shareable snapshot. Keep a full private JSON backup for restoration.
