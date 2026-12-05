@@ -65,6 +65,18 @@ if (isMain) {
     process.stdout.write(`${r.message}\n`);
     process.exit(r.ok ? 0 : 1);
   }
+  if (command === 'report') {
+    // smartzone report [--days N] [--share] [--json]: past Claude Code logs, read-only; nothing is uploaded (GML-S15).
+    const { claudeLogsFolder, reportJson, reportText, weeklyReport } = await import('../core/report.mjs');
+    const argv = process.argv.slice(3);
+    const i = argv.indexOf('--days');
+    const days = i >= 0 && /^\d{1,3}$/.test(argv[i + 1] ?? '') && Number(argv[i + 1]) > 0 ? Number(argv[i + 1]) : 7;
+    const listed = listRecords();
+    if (!listed.ok) { process.stdout.write(`SmartZone: ${listed.message}\n`); process.exit(1); }
+    const report = await weeklyReport({ logsFolder: claudeLogsFolder(), profiles: loadProfiles(listed.folder), user: readUserSettings(listed.folder), days });
+    process.stdout.write((argv.includes('--json') ? JSON.stringify(reportJson(report), null, 1) : reportText(report, { share: argv.includes('--share') })) + '\n');
+    process.exit(0);
+  }
   const guardCommands = new Set(['status', 'pause', 'resume', 'skip', 'now', 'watch', 'doctor']);
   if (guardCommands.has(command)) {
     // smartzone status | pause <session> | resume <session> | skip <session> | now <session> | watch [--once] | doctor

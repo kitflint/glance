@@ -21,6 +21,7 @@ node smartzone/bin/smartzone.mjs uninstall           # put the backed-up setting
 node smartzone/bin/smartzone.mjs status            # guard state per session; also pause|resume|skip|now <session>, all with --dry-run
 node smartzone/bin/smartzone.mjs watch --once      # one watcher pass; without --once it runs every 2 s; doctor checks the set-up
 node smartzone/bin/smartzone.mjs --ui              # the Sessions strip on a private 127.0.0.1 page; the link works once
+node smartzone/bin/smartzone.mjs report            # last 7 days: cold restarts and re-reading above the line; --days N, --share, --json
 npm run test:smartzone
 ```
 
