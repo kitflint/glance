@@ -24,7 +24,7 @@
   </header>
   <section id="sessions" class="sessions shell" hidden></section>
   <main id="main" class="shell" tabindex="-1">
-    <h1>Made for human eyes. Built for clear decisions.</h1>
+    <h1 id="slogan">Made for human eyes. Built for clear decisions.</h1>
     <p id="notice" class="notice" role="status" aria-live="polite">Connecting to the local board…</p>
     <section id="access-panel" class="panel gate" hidden>
       <h2>Open the existing Glance tab</h2>
@@ -78,15 +78,20 @@
     <section id="board" hidden aria-labelledby="project-name">
       <div class="project-bar">
         <div>
-          <div class="project-title"><h2 id="project-name" tabindex="-1"></h2><span id="project-stage" class="pill"></span></div>
+          <div class="project-title"><h1 id="project-name" tabindex="-1"></h1><span id="project-stage" class="pill"></span></div>
           <p id="project-goal" class="preserve"></p>
         </div>
-        <div class="actions">
-          <button id="edit-project" type="button" data-focus-key="edit-project">Edit project</button>
-          <button id="refresh" type="button">Refresh board</button>
-          <button id="prepare-export" type="button">Prepare export</button>
-          <button id="open-public-report" type="button" aria-expanded="false" aria-controls="public-report">Public report</button>
-          <button id="open-github" type="button" aria-expanded="false" aria-controls="github-panel">GitHub</button>
+        <div class="actions board-actions">
+          <button id="edit-project" type="button" class="primary" data-focus-key="edit-project">Edit project</button>
+          <div class="more">
+            <button id="more-actions" type="button" aria-expanded="false" aria-controls="more-menu">More</button>
+            <div id="more-menu" class="more-menu" hidden>
+              <button id="refresh" type="button">Refresh board</button>
+              <button id="prepare-export" type="button">Prepare export</button>
+              <button id="open-public-report" type="button" aria-expanded="false" aria-controls="public-report">Public report</button>
+              <button id="open-github" type="button" aria-expanded="false" aria-controls="github-panel">GitHub</button>
+            </div>
+          </div>
         </div>
       </div>
       <section id="export-panel" class="panel export-panel" hidden aria-labelledby="export-title">

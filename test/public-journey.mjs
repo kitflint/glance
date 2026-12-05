@@ -9,6 +9,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openBoard } from '../src/board.ts';
 import { browserSelection } from './fixtures/journey-browser.mjs';
 
+// GML-U03: Refresh board, Prepare export, Public report and GitHub sit in the board's More menu.
+async function more(page) {
+  const toggle = page.locator('#more-actions');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+}
+
 const deadline = performance.now() + 115_000;
 const worker = fileURLToPath(new URL('./fixtures/host-worker.ts', import.meta.url));
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -245,6 +251,7 @@ try {
   await page.keyboard.press('Escape');
   await localDetail.waitFor({ state: 'hidden' });
   receipt.observations.push('local-next-actions-dependents-and-semantic-review-colors');
+  await more(page);
   await page.getByRole('button', { name: 'Public report', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Public report', exact: true });
   const preview = panel.getByRole('region', { name: 'Public preview' });
@@ -380,6 +387,7 @@ try {
   assert.equal(downloads, 0);
   assert.equal(await checkbox.isChecked(), false);
   assert.equal(await preview.isVisible(), false);
+  await more(page);
   await page.getByRole('button', { name: 'Refresh board', exact: true }).click();
   await waitFor(() => page.locator('#freshness').textContent().then((text) => text.includes('Revision ' + revision + ' ·')), 'Refresh did not display the new revision');
   receipt.observations.push('concurrent-revision-no-download');

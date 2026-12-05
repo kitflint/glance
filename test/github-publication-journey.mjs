@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { runMode, selectedBrowser } from './github-journey.mjs';
 
+// GML-U03: Refresh board, Prepare export, Public report and GitHub sit in the board's More menu.
+async function more(page) {
+  const toggle = page.locator('#more-actions');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+}
+
 const localRoute = (page, path) => new URL(path, page.url()).href;
 const isPath = (request, path) => new URL(request.url()).pathname === path;
 const overviewPath = '/api/github/overview';
@@ -92,7 +98,7 @@ async function holdLocalReply(page, path) {
 
 async function readOrdering(page, panel, openPanel, taskId, previousOverview) {
   const closePanel = () => panel.getByRole('button', { name: 'Close GitHub', exact: true }).click();
-  const refreshBoard = () => page.getByRole('button', { name: 'Refresh board', exact: true }).click();
+  const refreshBoard = async () => { await more(page); await page.getByRole('button', { name: 'Refresh board', exact: true }).click(); };
   const selector = panel.getByText('Review GitHub changes', { exact: true });
   const scopedRefresh = panel.getByRole('button', { name: 'Refresh selected scope', exact: true });
   const deliberateRefresh = panel.getByRole('button', { name: 'Refresh saved GitHub state', exact: true });
@@ -238,6 +244,7 @@ async function exercise(page) {
   await page.getByLabel('Description', { exact: true }).fill('Private draft text omitted on first send');
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await page.locator('#edit-dialog').waitFor({ state: 'hidden' });
+  await more(page);
   await page.locator('#open-github').focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.activeElement.id === 'github-title');
@@ -275,6 +282,7 @@ async function exercise(page) {
   await panel.getByRole('heading', { name: 'Linked issues' }).waitFor();
 
   const openPanel = async () => {
+    await more(page);
     await page.locator('#open-github').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement.id === 'github-title');
@@ -292,6 +300,7 @@ async function exercise(page) {
   let previousOverview;
   let saved;
   try {
+    await more(page);
     await page.getByRole('button', { name: 'Refresh board', exact: true }).click();
     previousOverview = await older.captured();
     await panel.getByText('Review GitHub changes', { exact: true }).waitFor({ state: 'hidden' });

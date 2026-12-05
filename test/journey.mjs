@@ -69,12 +69,18 @@ function hash(data) {
   return createHash('sha256').update(data).digest('hex');
 }
 
+// GML-U03: Refresh board, Prepare export, Public report and GitHub sit in the board's More menu.
+async function more(page) {
+  const toggle = page.locator('#more-actions');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+}
+
 async function openPage(page, url) {
   const callerStage = stage;
   stage = 'navigate to Glance and wait for DOM content';
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   stage = 'wait for the Glance headline';
-  await page.getByRole('heading', { name: 'Made for human eyes. Built for clear decisions.' }).waitFor();
+  await page.locator('h1:visible').first().waitFor(); // GML-U03: the slogan on the start screen, the project name on a board
   stage = 'wait for the launch fragment to clear';
   await page.waitForFunction(() => !location.hash);
   stage = callerStage;
@@ -238,12 +244,31 @@ try {
   await openPage(page, first.launchUrl);
   stage = 'verify the launch fragment is cleared';
   assert.equal(new URL(page.url()).hash, '');
+  assert.equal(await page.getByRole('heading', { name: 'Made for human eyes. Built for clear decisions.' }).isVisible(), true, 'GML-U03: the slogan is on the start screen');
   stage = 'fill the blank-board project name';
   await page.getByLabel('Project name', { exact: true }).fill('Journey board');
   stage = 'click Create blank board';
   await page.getByRole('button', { name: 'Create blank board', exact: true }).click();
   stage = 'wait for the created-board heading';
   await page.getByRole('heading', { name: 'Journey board', exact: true }).waitFor();
+  stage = 'GML-U03: the project name is the page heading, the counts fold zeros, and More opens and closes';
+  assert.equal(await page.locator('h1:visible').count(), 1);
+  assert.equal(await page.locator('h1:visible').textContent(), 'Journey board');
+  assert.equal(await page.locator('.stat.zero:visible').count(), 0, 'zero counts are folded');
+  const zeroToggle = page.locator('#summary .zero-toggle');
+  assert.match(await zeroToggle.textContent(), /^Show \d+ zero counts?$/);
+  await zeroToggle.click();
+  assert.equal(await page.locator('#summary .zero-toggle').getAttribute('aria-expanded'), 'true');
+  assert.ok(await page.locator('.stat.zero:visible').count() > 0);
+  await page.locator('#summary .zero-toggle').click();
+  assert.equal(await page.locator('.stat.zero:visible').count(), 0);
+  await page.locator('#more-actions').click();
+  await page.getByRole('button', { name: 'Refresh board', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Refresh board', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await page.locator('#more-menu').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'more-actions');
+  assert.equal(await page.locator('#more-actions').getAttribute('aria-expanded'), 'false');
   stage = 'focus the Edit project button';
   const projectButton = page.getByRole('button', { name: 'Edit project', exact: true });
   await projectButton.focus();
@@ -347,6 +372,7 @@ try {
   await page.getByText('Refresh the saved board and compare it before opening another edit.', { exact: true }).waitFor();
   const freshRead = page.waitForResponse((result) => new URL(result.url()).pathname === '/api/board');
   void freshRead.catch(() => {});
+  await more(page);
   await page.getByRole('button', { name: 'Refresh board', exact: true }).click();
   assert.equal((await (await freshRead).json()).version, committedWithoutReply);
   assert.equal(saveRequests, 1);
@@ -363,6 +389,7 @@ try {
   await appendEvidence(page, 'Correction checked', 'passed', 'First reopen failed');
   const packageReply = page.waitForResponse((reply) => new URL(reply.url()).pathname === '/api/export');
   void packageReply.catch(() => {});
+  await more(page);
   await page.getByRole('button', { name: 'Prepare export', exact: true }).click();
   const reply = await packageReply;
   assert.equal(reply.status(), 200);

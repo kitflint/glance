@@ -98,10 +98,20 @@ main { padding-block: 29px 42px; }
 #public-preview-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #public-status[data-tone="error"] { color: #8b2020; }
 .view-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 20px 16px; }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; }
-.stat { min-height: 94px; padding: 15px 18px; }
-.stat b { display: block; font-size: 1.9rem; line-height: 1.05; letter-spacing: -.04em; }
-.stat span { display: block; margin-top: .35rem; font-size: .85rem; font-weight: 650; }
+/* GML-U03: one compact row of counts; zero counts fold behind a toggle. */
+.stats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.stat { display: inline-flex; align-items: baseline; gap: .4rem; min-height: 0; padding: 6px 12px; border-radius: 999px; }
+.stat b { font-size: 1.15rem; line-height: 1.1; }
+.stat span { font-size: .85rem; font-weight: 650; }
+.stat.zero { opacity: .75; }
+.stats:not(.show-zero) .stat.zero { display: none; }
+.zero-toggle { padding: .25rem .7rem; font-size: .82rem; }
+#project-name { font-size: clamp(1.45rem, 2.6vw, 1.9rem); letter-spacing: -.03em; }
+.more { position: relative; }
+.more-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; display: grid; gap: 6px; min-width: 12rem;
+  padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); box-shadow: 0 10px 28px #17171726; }
+.more-menu[hidden] { display: none; }
+.more-menu button { text-align: start; }
 .focus { display: grid; gap: .5rem; border: 1px solid #e8cf80; border-left: 4px solid var(--amber); border-radius: 14px; padding: 14px 17px; background: #fff7db; }
 #focus-content { display: grid; gap: .5rem; }
 .focus button { justify-self: start; }
@@ -195,9 +205,7 @@ dd { margin: 0; }
   .header-actions { flex-wrap: wrap; justify-content: end; gap: .35rem; }
   main { padding-block: 20px 30px; }
   .project-bar { display: grid; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .stat { padding: 11px; min-height: 76px; }
-  .stat b { font-size: 1.5rem; }
+  .more-menu { right: auto; left: 0; }
   .start-grid, .workspace, .cards, .milestone-grid { grid-template-columns: minmax(0, 1fr); }
   .filter-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   dialog { padding: 11px; }

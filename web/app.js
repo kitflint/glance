@@ -96,7 +96,23 @@ function screenTo(target) {
     id(name).hidden = name !== target;
   }
   id('quit').hidden = !token || target === 'shutdown' || target === 'access-panel';
+  id('slogan').hidden = target === 'board'; // GML-U03: the project name is the heading on the board
+  if (target !== 'board') setMoreMenu(false);
 }
+
+// GML-U03: the More menu holds the less frequent board actions (a disclosure, not an ARIA menu).
+function setMoreMenu(open, focusButton = false) {
+  id('more-menu').hidden = !open;
+  id('more-actions').setAttribute('aria-expanded', String(open));
+  if (focusButton) id('more-actions').focus();
+}
+
+/** Focus a board action, or the More button while that action is folded away. */
+function focusAction(element) {
+  (element.closest('#more-menu')?.hidden ? id('more-actions') : element).focus();
+}
+
+let showZeroCounts = false;
 
 function forgetToken() {
   token = null;
@@ -423,9 +439,18 @@ function renderBoard() {
     ['Reviews out of date', report.acceptance.stale], ['Changes requested', report.acceptance.changesRequested],
     ['In progress', report.counts.inProgress], ['Blocked', report.counts.blocked], ['Needs review', report.counts.needsReview],
   ];
-  id('summary').replaceChildren(...counts.map(([label, value]) => node('article', 'stat',
+  const zeros = counts.filter(([, value]) => value === 0).length;
+  const zeroToggle = button(showZeroCounts ? 'Hide zero counts' : 'Show ' + zeros + ' zero count' + (zeros === 1 ? '' : 's'), () => {
+    showZeroCounts = !showZeroCounts;
+    renderBoard();
+    id('summary').querySelector('.zero-toggle')?.focus();
+  }, 'zero-toggle');
+  zeroToggle.setAttribute('aria-expanded', String(showZeroCounts));
+  zeroToggle.hidden = zeros === 0;
+  id('summary').classList.toggle('show-zero', showZeroCounts);
+  id('summary').replaceChildren(...counts.map(([label, value]) => node('article', 'stat' + (value === 0 ? ' zero' : ''),
     node('b', '', String(value)), explained(node('span', '', label), termText[label === 'Reviews out of date' ? 'Review out of date' : label] ?? ''),
-  )));
+  )), zeroToggle);
   const focused = snapshot.tasks.find((task) => task.id === report.focusTaskId);
   id('focus-content').replaceChildren(focused ? taskLink(focused, 'focus') : node('p', 'muted', 'No focus task selected.'),
     node('h4', '', 'Owner-recorded next actions'), listText(report.nextActions, 'No next actions recorded.'));
@@ -1375,7 +1400,7 @@ function setPublicPanel(open, restoreFocus = false) {
   } else {
     invalidatePublic();
     id('public-labels').replaceChildren();
-    if (restoreFocus) id('open-public-report').focus();
+    if (restoreFocus) focusAction(id('open-public-report'));
   }
 }
 
@@ -1561,7 +1586,7 @@ function setGithubPanel(open, focus = false) {
   githubBusy = false;
   githubMessage();
   id('github-content').replaceChildren();
-  if (focus) id('open-github').focus();
+  if (focus) focusAction(id('open-github'));
 }
 
 function githubVisible(epoch) { return epoch === githubPanelEpoch && !id('github-panel').hidden && !quitting; }
@@ -2569,6 +2594,21 @@ id('import-form').addEventListener('submit', (event) => {
   });
 });
 id('check-initialization').addEventListener('click', refreshBoard);
+id('more-actions').addEventListener('click', () => setMoreMenu(id('more-menu').hidden));
+id('more-menu').addEventListener('click', (event) => {
+  if (!event.target.closest('button')) return;
+  setMoreMenu(false);
+  if (!document.activeElement || document.activeElement === document.body || document.activeElement.closest('#more-menu')) id('more-actions').focus();
+});
+id('more-menu').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { event.preventDefault(); setMoreMenu(false, true); }
+});
+id('more-actions').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !id('more-menu').hidden) { event.preventDefault(); setMoreMenu(false, true); }
+});
+document.addEventListener('click', (event) => {
+  if (!id('more-menu').hidden && !event.target.closest?.('.more')) setMoreMenu(false);
+});
 id('refresh').addEventListener('click', refreshBoard);
 id('prepare-export').addEventListener('click', prepareExport);
 id('open-public-report').addEventListener('click', () => {

@@ -9,6 +9,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openBoard } from '../src/board.ts';
 import { browserSelection, journeyViewport } from './fixtures/journey-browser.mjs';
 
+// GML-U03: Refresh board, Prepare export, Public report and GitHub sit in the board's More menu.
+async function more(page) {
+  const toggle = page.locator('#more-actions');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+}
+
 const deadline = performance.now() + 115_000;
 const worker = fileURLToPath(new URL('./fixtures/host-worker.ts', import.meta.url));
 const project = 'Project <script type="application/x-glance-fixture">fixture</script>';
@@ -268,6 +274,7 @@ try {
   const responseEvent = page.waitForResponse((response) =>
     new URL(response.url()).origin === launch.origin && new URL(response.url()).pathname === '/api/export', { timeout: 5000 });
   void responseEvent.catch(() => {});
+  await more(page);
   await page.getByRole('button', { name: 'Prepare export', exact: true }).click();
   const response = await responseEvent;
   assert.equal(response.status(), 200);

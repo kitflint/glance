@@ -8,6 +8,12 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { browserSelection } from './fixtures/journey-browser.mjs';
 
+// GML-U03: Refresh board, Prepare export, Public report and GitHub sit in the board's More menu.
+async function more(page) {
+  const toggle = page.locator('#more-actions');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+}
+
 const deadline = performance.now() + 85_000;
 const worker = fileURLToPath(new URL('./fixtures/github/host-worker.ts', import.meta.url));
 const wait = (promise, label, timeout = 8000) => {
@@ -60,6 +66,7 @@ export async function runMode(browser, mode, width, exercise) {
     await page.getByLabel('Project name').fill('Fixture board');
     await page.getByRole('button', { name: 'Create blank board' }).click();
     await page.getByRole('heading', { name: 'Fixture board', exact: true }).waitFor();
+    await more(page);
     await page.locator('#open-github').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement.id === 'github-title');
@@ -106,6 +113,7 @@ async function cachedClearInterleave(page) {
           operation: { type: 'project.edit', fields: { goal: 'Interleaved local edit' } } }) });
       if (!reply.ok) throw new Error('Interleaved edit failed');
     });
+    await more(page);
     await page.getByRole('button', { name: 'Refresh board' }).click();
     await page.getByRole('button', { name: 'Clear selected observations' }).waitFor({ state: 'hidden' });
   } finally { release(); }
@@ -142,6 +150,7 @@ async function connected(page, root) {
   await page.locator('#edit-form button[type=submit]').click();
   await page.locator('#edit-dialog').waitFor({ state: 'hidden' });
   if (await page.locator('#detail-dialog').isVisible()) await page.locator('#close-detail').click();
+  await more(page);
   await page.getByRole('button', { name: 'GitHub', exact: true }).click();
   await page.getByLabel(/#31 Local edit/).check();
   await page.getByRole('button', { name: 'Refresh selected scope' }).click();
@@ -164,6 +173,7 @@ async function connected(page, root) {
   assert.equal(await page.getByRole('link', { name: 'Review or revoke access on GitHub' }).getAttribute('href'),
     'https://github.com/settings/installations');
   await page.getByRole('button', { name: 'Close GitHub' }).click();
+  await more(page);
   await page.getByRole('button', { name: 'Public report', exact: true }).click();
   await page.getByRole('button', { name: 'Prepare public preview' }).click();
   await page.locator('#public-preview-content').waitFor();
@@ -186,7 +196,8 @@ if (import.meta.main) {
       await page.getByText('GitHub connection is not configured in this build.', { exact: true }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Sign in' }).count(), 0);
       await page.getByRole('button', { name: 'Close GitHub' }).click();
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'open-github');
+      // GML-U03: the GitHub button is folded in the More menu, so focus returns to More.
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'more-actions');
     });
     for (const width of [1440, 390]) await runMode(browser, 'configured', width, connected);
   } finally { await browser.close(); }
