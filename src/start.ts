@@ -2,9 +2,9 @@
 // run in a terminal, and says in plain words what is happening. Every function here takes its inputs as arguments, so
 // tests never touch the real environment, home folder or desktop.
 import { spawn } from 'node:child_process';
-import { lstatSync, mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
-import { ensurePrivateFolder, posixChainView, type ChainView } from './platform.ts';
+import { ensurePrivateFolder, posixChainView, sameCanonicalFor, type ChainView } from './platform.ts';
 
 export type StartArgs = { root?: string; open: boolean };
 
@@ -42,33 +42,77 @@ export function defaultBoardFolder(env: Record<string, string | undefined>, home
 }
 
 /**
- * Makes the default board folder if it is missing. Windows: a plain mkdir under %LOCALAPPDATA%, whose per-user access
- * list the new folders inherit; the result must be a real folder, not a link. POSIX: one segment at a time with mode
- * 0700 under the chain rule shared with the lock folder (R017 F6).
+ * Makes the default board folder if it is missing. Windows (R055 F2): one segment at a time from the drive root, with
+ * a non-recursive mkdir; every existing segment must be a real folder, not a link or junction, whose real path is the
+ * same path (the store's own root rule), so nothing is ever created through a redirect. New folders inherit
+ * %LOCALAPPDATA%'s per-user access list. POSIX: one segment at a time with mode 0700 under the chain rule shared with
+ * the lock folder (R017 F6), and the board folder itself must be 0700 even if it already existed (R055 F4).
  */
 export function ensureBoardFolder(folder: string, windows: boolean, view?: ChainView): boolean {
   if (windows) {
-    try {
-      mkdirSync(folder, { recursive: true });
-      const info = lstatSync(folder);
-      return info.isDirectory() && !info.isSymbolicLink();
-    } catch {
-      return false;
+    if (!drivePath.test(folder) || win32.normalize(folder) !== folder || folder.endsWith('\\')) return false;
+    const [drive, ...segments] = folder.split('\\');
+    if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
+    for (let count = 1; count <= segments.length; count += 1) {
+      const path = drive + '\\' + segments.slice(0, count).join('\\');
+      try {
+        mkdirSync(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+      }
+      try {
+        const info = lstatSync(path);
+        if (!info.isDirectory() || info.isSymbolicLink() || !sameCanonicalFor(true, path, realpathSync.native(path))) return false;
+      } catch {
+        return false;
+      }
     }
+    return true;
   }
-  return ensurePrivateFolder(folder, view ?? posixChainView());
+  const chain = view ?? posixChainView();
+  if (!ensurePrivateFolder(folder, chain)) return false;
+  const info = chain.lstat(folder);
+  return info !== undefined && info.isDirectory && !info.isSymbolicLink && (info.mode & 0o077) === 0;
 }
 
-/** The system browser opener for a link: an argument list, never a shell command line. */
-export function openerCommand(link: string, windows: boolean): { command: string; args: string[] } {
+/** Glance's own launch link: the only thing the opener is ever given (R055 F3). */
+export const launchLinkPattern = /^http:\/\/127\.0\.0\.1:\d{1,5}\/#launch=[A-Za-z0-9_-]+$/;
+
+/**
+ * The system browser opener: an argument list, never a shell command line. Windows runs rundll32 by absolute path
+ * from the system folder (R055 F3). Linux is handed the path of a private launch file, never the link itself, so the
+ * one-use code does not appear in process command lines that other local users can read (R055 F1).
+ */
+export function openerCommand(target: string, windows: boolean, systemRoot?: string): { command: string; args: string[] } {
+  const root = systemRoot && /^[a-z]:\\[^"]*$/i.test(systemRoot) ? systemRoot.replace(/\\+$/, '') : 'C:\\Windows';
   return windows
-    ? { command: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', link] }
-    : { command: 'xdg-open', args: [link] };
+    ? { command: root + '\\System32\\rundll32.exe', args: ['url.dll,FileProtocolHandler', target] }
+    : { command: 'xdg-open', args: [target] };
+}
+
+/**
+ * Linux (R055 F1): writes a 0600 page that moves the browser on to the launch link, in a new 0700 folder inside the
+ * private folder `parent`, and returns its path and a remover. The link is checked first, so the page holds nothing
+ * else. Undefined when it cannot be written safely.
+ */
+export function writeLaunchPage(parent: string, link: string, view?: ChainView): { file: string; remove: () => void } | undefined {
+  if (!launchLinkPattern.test(link) || !ensurePrivateFolder(parent, view ?? posixChainView())) return undefined;
+  try {
+    const folder = mkdtempSync(parent + '/open-');
+    const file = folder + '/launch.html';
+    writeFileSync(file, '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+      + '<meta http-equiv="refresh" content="0;url=' + link + '"><title>Opening Glance</title>'
+      + '<p><a href="' + link + '">Open Glance</a></p>\n', { mode: 0o600, flag: 'wx' });
+    return { file, remove: () => { try { rmSync(folder, { recursive: true, force: true }); } catch { /* best effort */ } } };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Starts the opener detached, with no shell and no output. Resolves false if it could not be started. */
-export function openBrowser(link: string, windows: boolean): Promise<boolean> {
-  const { command, args } = openerCommand(link, windows);
+export function openBrowser(target: string, windows: boolean, systemRoot?: string): Promise<boolean> {
+  if (windows ? !launchLinkPattern.test(target) : !target.startsWith('/') || !target.endsWith('/launch.html')) return Promise.resolve(false);
+  const { command, args } = openerCommand(target, windows, systemRoot);
   return new Promise((resolve) => {
     try {
       const child = spawn(command, args, { shell: false, detached: true, stdio: 'ignore', windowsHide: true });
@@ -93,7 +137,7 @@ export function startText(input: StartTextInput): { stdout: string; stderr: stri
   const folder = 'Board folder: ' + input.root + (input.isDefault ? ' (default)' : '');
   const stop = 'To stop Glance, press Ctrl+C here or choose Quit on the page.';
   if (!input.terminal) return { stdout: input.origin + '\n', stderr: ['Glance is running.', folder, stop].join('\n') + '\n' };
-  const opening = input.opening === 'opening' ? 'Opening your browser…'
+  const opening = input.opening === 'opening' ? 'Trying to open your browser…'
     : input.opening === 'skipped' ? 'Browser not opened (--no-open).' : 'Glance could not open your browser.';
   return {
     stdout: ['Glance is running.', folder, opening, 'If the browser did not open, open this link in it: ' + input.launchUrl, stop].join('\n') + '\n',

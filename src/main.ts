@@ -1,7 +1,15 @@
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
+import { posix } from 'node:path';
 import { startHost } from './host.ts';
-import { isWindows, looksLikeRoot, messages, startSupported } from './platform.ts';
-import { defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, startText } from './start.ts';
+import { chmodHint, isWindows, lockDirectoryFor, looksLikeRoot, messages, posixOwnerHome, startSupported } from './platform.ts';
+import { defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, startText, writeLaunchPage } from './start.ts';
+
+/** Linux (R055 F1): the private folder for launch pages, beside the lock folder. */
+function launchPageFolder(): string | undefined {
+  let home: string | undefined;
+  try { home = posixOwnerHome(userInfo().homedir); } catch { home = undefined; }
+  return home ? posix.join(posix.dirname(lockDirectoryFor(process.platform, home)), 'launch') : undefined;
+}
 
 const args = parseStartArgs(process.argv.slice(2));
 if (!startSupported()) {
@@ -16,6 +24,7 @@ if (!startSupported()) {
   const root = args.root ?? defaultBoardFolder(process.env, homedir(), isWindows);
   if (root === undefined || (isDefault && !ensureBoardFolder(root, isWindows))) {
     console.error('Glance could not prepare its default board folder' + (root ? ' at ' + root : '') + '.');
+    if (root && !isWindows) console.error('It must be a folder only you can use (mode 0700). ' + chmodHint(root, 'folder').replace('g-w,o-w', 'go-rwx'));
     console.error('Choose a folder instead: ' + messages.usage);
     process.exitCode = 1;
   } else {
@@ -26,8 +35,21 @@ if (!startSupported()) {
       process.once('SIGTERM', stop);
       try {
         const terminal = process.stdout.isTTY === true;
-        const opening = !terminal ? 'skipped' : !args.open ? 'skipped'
-          : await openBrowser(host.launchUrl, isWindows) ? 'opening' : 'not-opened';
+        let opening: 'opening' | 'not-opened' | 'skipped' = 'skipped';
+        if (terminal && args.open) {
+          if (isWindows) opening = await openBrowser(host.launchUrl, true, process.env.SystemRoot) ? 'opening' : 'not-opened';
+          else {
+            // The opener gets a private page that holds the link, never the link itself (R055 F1).
+            const folder = launchPageFolder();
+            const page = folder ? writeLaunchPage(folder, host.launchUrl) : undefined;
+            opening = page && await openBrowser(page.file, false) ? 'opening' : 'not-opened';
+            if (page) {
+              const timer = setTimeout(page.remove, 120_000);
+              timer.unref();
+              void host.closedPromise.finally(() => { clearTimeout(timer); page.remove(); });
+            }
+          }
+        }
         const text = startText({ terminal, root, isDefault, opening, launchUrl: host.launchUrl, origin: host.origin });
         process.stdout.write(text.stdout);
         if (text.stderr) process.stderr.write(text.stderr);
