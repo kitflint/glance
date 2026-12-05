@@ -13,6 +13,7 @@ import { readJsonPrivate } from '../core/atomic.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
 import { readUserSettings } from '../core/settings.mjs';
 import { guardNote, present } from '../core/format.mjs';
+import { leavingSoonNote } from '../core/cold.mjs';
 import { readGuard } from '../core/guard-store.mjs';
 
 const ownCommand = /smartzone[\\/]+bin[\\/]+statusline\.mjs/;
@@ -68,6 +69,7 @@ if (!input) {
     const { coolingMinutes } = readUserSettings(result.folder);
     const shared = claudeCodeProfile(profiles).sharedPrefix;
     const ours = present(result.record, { profiles, coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text
+      + leavingSoonNote(result.record, { profiles, user: readUserSettings(result.folder) })
       + guardNote(readGuard(result.folder, result.record.sessionId), readUserSettings(result.folder).level);
     const previous = previousCommand(result.folder);
     const theirs = previous ? runPrevious(previous, raw, result.record.projectRoot) : undefined;

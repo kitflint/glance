@@ -16,6 +16,8 @@ import {
 import { defaultHeadings, projectPathAllowed, resolveHandoverPath, verifyHandover } from '../core/verify.mjs';
 import { validSessionId } from '../core/ids.mjs';
 import { M1, M2, M3, M4, M5 } from '../core/messages.mjs';
+import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
+import { loadProfiles } from '../core/profiles.mjs';
 
 export const hookKinds = new Set([
   'Stop', 'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PostToolUse', 'PreCompact', 'PostCompact', 'StopFailure',
@@ -160,6 +162,13 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
     });
   }
   apply(sid, event, { verification });
+
+  // 10.6: hold the first prompt of a cold period once, in a project the person listed, unless M1 or M2 already applies.
+  if (kind === 'UserPromptSubmit' && !out.block) {
+    const hold = coldHold({ record, user, mode, guard, // as it was before this prompt moved it on
+       profiles: loadProfiles(folder), path: path.rel, heldPeriod: heldPeriodOf(folder, sid), now: at });
+    if (hold.hold) { recordHold(folder, sid, hold.period, at); out.block = hold.message; }
+  }
 
   if (out.block) return { decision: 'block', reason: out.block };
   if (out.context.length && (kind === 'SessionStart' || kind === 'PostToolUse')) {

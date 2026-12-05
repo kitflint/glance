@@ -30,6 +30,9 @@ npm run test:smartzone
 - **The Sessions strip** is also under the Glance board header. It reads the state folder after the privacy check,
   shows no paths, and polls every 2 s while the tab is visible. Its only write is a handover request for a live
   session (`requests/<id>.json`), and session data never enters a board, export or backup.
+- **Leaving soon and cold.** While a large session's cache is Cooling, the status line, meter and strip offer a
+  handover with both costs. In a project listed in `holdColdResume`, the first prompt to a cold, large session is held
+  once with M7; pressing Enter again sends it. SmartZone never sends a message to keep a cache warm.
 - **The guard** stays read-only until the level is Handover, and then asks: it never types into a terminal. Auto mode
   needs the watcher and a verified terminal driver (hc, herdr or tmux). The watcher types only `/clear` and the fixed
   resume line, and only when every check in contract 10.4 holds; anything it cannot confirm is a refusal, and the

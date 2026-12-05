@@ -10,19 +10,21 @@ import { loadProfiles } from '../core/profiles.mjs';
 import { readUserSettings } from '../core/settings.mjs';
 import { linesText, planText, present } from '../core/format.mjs';
 import { lifeOf } from '../core/record.mjs';
+import { leavingSoonNote } from '../core/cold.mjs';
 
 export function meterText(env = process.env, now = Date.now()) {
   const listed = listRecords(env, now);
   if (!listed.ok) return { ok: false, text: `SmartZone: ${listed.message}` };
   const profiles = loadProfiles(listed.folder);
-  const { coolingMinutes } = readUserSettings(listed.folder);
+  const user = readUserSettings(listed.folder);
+  const { coolingMinutes } = user;
   const out = [];
   for (const record of listed.records) {
     if (record.unknownSchema) { out.push(`${record.sessionId.slice(0, 8)}  No reading yet (unknown record format)`); continue; }
     const shown = present(record, { now, coolingMinutes, profiles });
     const life = lifeOf(record, now);
     const tags = [record.ended ? 'ended' : '', life.quiet ? 'quiet' : ''].filter(Boolean);
-    out.push(shown.text + (tags.length ? `  (${tags.join(', ')})` : ''));
+    out.push(shown.text + leavingSoonNote(record, { profiles, user, now }) + (tags.length ? `  (${tags.join(', ')})` : ''));
     const detail = [linesText(record), planText(record)];
     if (shown.cache.state === 'Cold' && shown.cache.reason) detail.push(`Cold: ${shown.cache.reason}`);
     const joined = detail.filter(Boolean).join(' · ');

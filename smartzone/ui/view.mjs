@@ -15,6 +15,7 @@ import { fill, noReading } from '../core/limits.mjs';
 import { claudeCodeProfile, loadProfiles, modelProfile } from '../core/profiles.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { resolveHandoverPath } from '../core/verify.mjs';
+import { verifiedHandover } from '../core/cold.mjs';
 
 const k = (tokens) => `${Math.round(tokens / 1000)}K`;
 const ttlKey = (seconds) => (seconds === 3600 ? '1h' : seconds === 300 ? '5m' : undefined);
@@ -48,7 +49,7 @@ function popupFor(record, { cache, costs, user, guard, ask }) {
     return { kind: 'leaving', text: `Leaving soon? Hand over now for about 1× a normal message, or pay ${coldText} after the cache expires.`, canAsk: ask, note: askNote };
   }
   if (cache.state === 'Cold' && record.tokens.context >= user.largeSessionTokens) {
-    const verified = guard && ['CLEAR_PENDING', 'VERIFIED', 'ENDED_PENDING'].includes(guard.state) && (guard.lastTurnAt ?? -Infinity) < guard.verifiedAt;
+    const verified = verifiedHandover(guard);
     const project = readProjectSettings(record.projectRoot);
     const rel = user.handoverPaths?.[record.projectRoot] ?? project.handoverPath ?? 'HANDOVER.md';
     const where = record.projectRoot && resolveHandoverPath(record.projectRoot, rel).ok ? rel : 'a handover file';
