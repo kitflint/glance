@@ -18,6 +18,8 @@ node smartzone/bin/statusline.mjs < status-line.json   # what Claude Code's stat
 node smartzone/bin/smartzone.mjs                       # the terminal meter; --watch, --json
 node smartzone/bin/smartzone.mjs install --dry-run   # show the exact settings change; --level read|handover; --settings <path>
 node smartzone/bin/smartzone.mjs uninstall           # put the backed-up settings back, byte for byte
+node smartzone/bin/smartzone.mjs status            # guard state per session; also pause|resume|skip|now <session>, all with --dry-run
+node smartzone/bin/smartzone.mjs watch --once      # one watcher pass; without --once it runs every 2 s; doctor checks the set-up
 npm run test:smartzone
 ```
 
@@ -25,4 +27,6 @@ npm run test:smartzone
   the state folder. Read level adds only the status line; Handover level also adds the hook, `bin/hook.mjs`, after the
   person's own hooks. Uninstall refuses if the settings changed after install.
 - **The guard** stays read-only until the level is Handover, and then asks: it never types into a terminal. Auto mode
-  needs the watcher and terminal drivers (GML-S07).
+  needs the watcher and a verified terminal driver (hc, herdr or tmux). The watcher types only `/clear` and the fixed
+  resume line, and only when every check in contract 10.4 holds; anything it cannot confirm is a refusal, and the
+  status line then says "type /clear".

@@ -1,0 +1,91 @@
+// Terminal drivers for the watcher (contract 10.4). Each one calls its program directly, never through a shell, with
+// a time limit. Screen text never leaves `inputEmpty`: it is read into memory, checked and dropped, and only a yes or
+// no comes back. Any failed or unreadable call is a refusal (item 7), and nothing ever restarts a driver's server.
+// The hc and herdr JSON field names were not recorded in GML-S01, so the parsers accept the likely names and treat
+// anything else as unreadable (S07 design, open point 1).
+import { execFileSync } from 'node:child_process';
+
+const limitMs = 3000;
+
+function call(program, args) {
+  try {
+    return execFileSync(program, args, {
+      encoding: 'utf8', timeout: limitMs, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, MSYS_NO_PATHCONV: '1' },
+    });
+  } catch { return undefined; }
+}
+
+const pick = (o, names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null) return o[n]; return undefined; };
+const intOf = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+const parseJson = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
+
+/** Normalises an inspection: { live, pid, cwd, activity } or undefined when unreadable. */
+export function normaliseInspect(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const fg = pick(raw, ['foreground', 'foreground_process', 'process']);
+  const pid = intOf(pick(raw, ['foreground_pid', 'pid'])) ?? intOf(pick(fg, ['pid']));
+  const cwd = pick(raw, ['cwd', 'working_dir', 'workingDirectory', 'folder']) ?? pick(fg, ['cwd']);
+  const state = String(pick(raw, ['state', 'status', 'activity']) ?? '').toLowerCase();
+  const alive = pick(raw, ['live', 'alive', 'running']);
+  const dead = pick(raw, ['dead', 'exited']);
+  if (!pid || typeof cwd !== 'string' || !state) return undefined;
+  return { live: dead === true || dead === '1' ? false : alive !== false, pid, cwd, activity: state };
+}
+
+/** True when the last non-empty screen line is a bare prompt with nothing typed after it. */
+export function promptLineEmpty(screen) {
+  if (typeof screen !== 'string') return undefined;
+  const lines = screen.split(/\r?\n/).map((l) => l.replace(/\s+$/, '')).filter((l) => l.length);
+  const last = lines.at(-1);
+  if (last === undefined) return undefined;
+  return /^\s*[>❯›]\s*$/.test(last) || /^[│|]\s*[>❯›]\s*[│|]?$/.test(last.trim());
+}
+
+/** hc keys: one key name per character; a space is `space`; the line ends with `enter`. */
+export const hcKeys = (text) => [...text].map((ch) => (ch === ' ' ? 'space' : ch)).concat('enter');
+
+export function hcDriver(program = 'hc') {
+  return {
+    name: 'hc',
+    inspect: (id) => normaliseInspect(parseJson(call(program, ['get', id, '--json']) ?? '')),
+    inputEmpty: (id) => {
+      const raw = parseJson(call(program, ['read', id, '--json']) ?? '');
+      return promptLineEmpty(typeof raw === 'string' ? raw : pick(raw, ['screen', 'text', 'content']));
+    },
+    typeLine: (id, text) => call(program, ['keys', id, ...hcKeys(text)]) !== undefined,
+  };
+}
+
+export function herdrDriver(program = 'herdr') {
+  return {
+    name: 'herdr',
+    inspect: (id) => normaliseInspect(parseJson(call(program, ['pane', 'process-info', '--pane', id]) ?? '')),
+    inputEmpty: (id) => promptLineEmpty(call(program, ['agent', 'read', id])),
+    typeLine: (id, text) => call(program, ['pane', 'send-text', id, text]) !== undefined && call(program, ['pane', 'send-keys', id, 'Enter']) !== undefined,
+  };
+}
+
+export function tmuxDriver(program = 'tmux') {
+  return {
+    name: 'tmux',
+    inspect: (id) => {
+      const out = call(program, ['display-message', '-p', '-t', id, '#{pane_pid}\t#{pane_current_path}\t#{pane_dead}\t#{pane_current_command}']);
+      if (!out) return undefined;
+      const [pid, cwd, dead] = out.trim().split('\t');
+      // tmux reports the pane's first process; Claude Code must be that process itself to pass the foreground check.
+      // tmux has no activity state, so the pane counts as idle only when the screen shows an empty prompt.
+      const idle = promptLineEmpty(call(program, ['capture-pane', '-p', '-t', id])) === true;
+      return normaliseInspect({ pid, cwd, dead: dead === '1', state: idle ? 'idle' : 'working' });
+    },
+    inputEmpty: (id) => promptLineEmpty(call(program, ['capture-pane', '-p', '-t', id])),
+    typeLine: (id, text) => call(program, ['send-keys', '-t', id, '-l', text]) !== undefined && call(program, ['send-keys', '-t', id, 'Enter']) !== undefined,
+  };
+}
+
+/** The manual driver types nothing: the person is told what to type in the status line and the strip. */
+export const manualDriver = { name: 'manual', inspect: () => undefined, inputEmpty: () => undefined, typeLine: () => false };
+
+export function defaultDrivers() {
+  return { hc: hcDriver(), herdr: herdrDriver(), tmux: tmuxDriver(), manual: manualDriver };
+}

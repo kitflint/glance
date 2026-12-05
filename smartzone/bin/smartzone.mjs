@@ -57,6 +57,35 @@ if (isMain) {
     process.stdout.write(`${r.message}\n`);
     process.exit(r.ok ? 0 : 1);
   }
+  const guardCommands = new Set(['status', 'pause', 'resume', 'skip', 'now', 'watch', 'doctor']);
+  if (guardCommands.has(command)) {
+    // smartzone status | pause <session> | resume <session> | skip <session> | now <session> | watch [--once] | doctor
+    // Every command that changes something takes --dry-run and then changes nothing.
+    const { doctorText, guardCommand, nowCommand, statusText } = await import('../watcher/commands.mjs');
+    const { defaultDrivers } = await import('../watcher/drivers.mjs');
+    const { startWatcher, watchOnce } = await import('../watcher/watch.mjs');
+    const { ensureStateFolder } = await import('../core/state-folder.mjs');
+    const argv = process.argv.slice(3);
+    const dryRun = argv.includes('--dry-run');
+    const target = argv.find((a) => !a.startsWith('--'));
+    if (command === 'doctor') { process.stdout.write(doctorText() + '\n'); process.exit(0); }
+    const folder = ensureStateFolder();
+    if (!folder.ok) { process.stdout.write(`${folder.message}\n`); process.exit(1); }
+    let r;
+    if (command === 'status') r = { ok: true, message: statusText(folder.path) };
+    else if (command === 'now') r = nowCommand(folder.path, target, { dryRun });
+    else if (command === 'watch') {
+      const drivers = defaultDrivers();
+      const show = (log) => { for (const l of log) process.stdout.write(`${new Date().toISOString()}  ${l.sessionId.slice(0, 8)}  ${l.decision}${l.reason ? ` (${l.reason})` : ''}\n`); };
+      if (argv.includes('--once') || dryRun) { show(watchOnce({ folder: folder.path, drivers, dryRun })); process.exit(0); }
+      const stop = startWatcher(folder.path, { drivers }, { onLog: show });
+      if (!stop) { process.stdout.write('Another SmartZone watcher is already running.\n'); process.exit(0); }
+      process.on('SIGINT', () => { stop(); process.exit(0); });
+      await new Promise(() => {});
+    } else r = guardCommand(folder.path, command, target, { dryRun });
+    process.stdout.write(`${r.message}\n`);
+    process.exit(r.ok ? 0 : 1);
+  }
   if (args.has('--json')) {
     const r = jsonText();
     process.stdout.write(r.text + '\n');

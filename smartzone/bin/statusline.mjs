@@ -12,7 +12,8 @@ import { ingest } from '../core/ingest.mjs';
 import { readJsonPrivate } from '../core/atomic.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
 import { readUserSettings } from '../core/settings.mjs';
-import { present } from '../core/format.mjs';
+import { guardNote, present } from '../core/format.mjs';
+import { readGuard } from '../core/guard-store.mjs';
 
 const ownCommand = /smartzone[\\/]+bin[\\/]+statusline\.mjs/;
 const ownPath = fileURLToPath(import.meta.url); // the folder may have any name
@@ -66,7 +67,8 @@ if (!input) {
     const profiles = loadProfiles(result.folder);
     const { coolingMinutes } = readUserSettings(result.folder);
     const shared = claudeCodeProfile(profiles).sharedPrefix;
-    const ours = present(result.record, { profiles, coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text;
+    const ours = present(result.record, { profiles, coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text
+      + guardNote(readGuard(result.folder, result.record.sessionId), readUserSettings(result.folder).level);
     const previous = previousCommand(result.folder);
     const theirs = previous ? runPrevious(previous, raw, result.record.projectRoot) : undefined;
     process.stdout.write((theirs ? `${ours}  │  ${theirs}` : ours) + '\n');
