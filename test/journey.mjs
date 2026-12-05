@@ -129,6 +129,7 @@ const startupResponses = new Map([
   ['POST /api/initialize', undefined],
 ]);
 let firstStartupPageError;
+let nativeDialogs = 0; // GML-U07
 let detachStartup;
 
 function safeErrorName(error) {
@@ -209,6 +210,9 @@ try {
   });
   assert(context.pages().length <= 1);
   const page = context.pages()[0] ?? await context.newPage();
+  // GML-U07: the app uses its own in-page dialogs; a browser confirm, alert or prompt would fail the journey.
+  context.on('page', (opened) => opened.on('dialog', (dialog) => { nativeDialogs++; void dialog.dismiss(); }));
+  page.on('dialog', (dialog) => { nativeDialogs++; void dialog.dismiss(); });
 
   stage = 'create blank board and verify keyboard editing';
   const observeStartupResponse = (response) => {
@@ -286,8 +290,17 @@ try {
   await localDraft.getByRole('button', { name: 'Save changes', exact: true }).click();
   await localDraft.getByRole('heading', { name: 'This board changed', exact: true }).waitFor();
   await localDraft.getByText('Saved in the other tab', { exact: false }).waitFor();
-  page.once('dialog', (dialog) => { void dialog.dismiss(); });
+  stage = 'GML-U07: Escape asks in the page; the safe answer has focus and comes first, and Escape keeps the draft';
   await page.keyboard.press('Escape');
+  const discardAsk = page.getByRole('dialog', { name: 'Discard your changes?' });
+  await discardAsk.waitFor();
+  await discardAsk.getByText('Your unsaved edits in this form will be lost. The saved board does not change.').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep editing');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Discard changes');
+  await page.keyboard.press('Escape');
+  await discardAsk.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('#edit-dialog')), true, 'focus returns to the editor');
   assert(await localDraft.isVisible());
   assert.equal(await localDraft.getByLabel('Goal', { exact: true }).inputValue(), 'Keep my unsaved goal');
   await localDraft.getByRole('button', { name: 'Reapply draft', exact: true }).click();
@@ -327,8 +340,8 @@ try {
   await responseLoss.getByRole('heading', { name: 'Check the saved board', exact: true }).waitFor();
   assert(typeof committedWithoutReply === 'string', 'A real commit before response loss was not observed');
   assert.equal(await responseLoss.getByLabel('Stage', { exact: true }).inputValue(), 'Build');
-  page.once('dialog', (dialog) => { void dialog.accept(); });
   await responseLoss.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Discard your changes?' }).getByRole('button', { name: 'Discard changes', exact: true }).click();
   await responseLoss.waitFor({ state: 'hidden' });
   await projectButton.click();
   await page.getByText('Refresh the saved board and compare it before opening another edit.', { exact: true }).waitFor();
@@ -445,5 +458,6 @@ if (failure) {
   console.error(JSON.stringify({ status: 'FAILED', ...failure, fixture: fixture ?? null, hostPids: hosts.map((host) => host.pid), confirmedClosures }));
   process.exitCode = 1;
 } else {
+  assert.equal(nativeDialogs, 0, 'no browser dialogs');
   console.log(JSON.stringify({ status: 'PASSED', confirmedClosures, outbound }));
 }

@@ -151,6 +151,10 @@ dialog {
   box-shadow: 0 16px 48px #17171740;
 }
 dialog::backdrop { background: #17171790; }
+.confirm-dialog { width: min(calc(100% - 24px), 440px); display: grid; gap: .75rem; }
+.confirm-dialog:not([open]) { display: none; }
+.confirm-dialog h2 { margin: 0; font-size: 1.15rem; }
+.confirm-dialog p { margin: 0; }
 .dialog-heading { align-items: flex-start; padding-bottom: .85rem; border-bottom: 1px solid var(--line); }
 #detail-body, #fields, #edit-form { display: grid; gap: .85rem; }
 #detail-body, #edit-form { padding-top: .85rem; }

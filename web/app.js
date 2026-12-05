@@ -948,9 +948,36 @@ function openEditor(kind, target, trigger) {
   editor.controls.values().next().value.first().focus();
 }
 
-function closeEditor({ restore = true, ask = true } = {}) {
+// GML-U07: one in-page confirmation in place of the browser's confirm(). The safe answer comes first and has focus;
+// Escape gives the safe answer; focus returns to where it was. While it is open, a second request answers false.
+let confirming = null;
+function askConfirm({ title, text, action, keep }) {
+  if (confirming) return Promise.resolve(false);
+  const dialog = id('confirm-dialog');
+  const previous = document.activeElement;
+  id('confirm-title').textContent = title;
+  id('confirm-text').textContent = text;
+  id('confirm-keep').textContent = keep;
+  id('confirm-action').textContent = action;
+  return new Promise((resolve) => {
+    confirming = (answer) => {
+      confirming = null;
+      dialog.close();
+      if (previous?.isConnected) previous.focus();
+      resolve(answer);
+    };
+    dialog.showModal();
+    id('confirm-keep').focus();
+  });
+}
+
+async function closeEditor({ restore = true, ask = true } = {}) {
   if (!editor || editor.busy) return;
-  if (ask && editorDirty() && !confirm('Discard your unsaved draft?')) return;
+  if (ask && editorDirty()) {
+    const open = editor;
+    const discard = await askConfirm({ title: 'Discard your changes?', text: 'Your unsaved edits in this form will be lost. The saved board does not change.', action: 'Discard changes', keep: 'Keep editing' });
+    if (!discard || editor !== open || editor.busy) return;
+  }
   const trigger = editor.trigger;
   editor = null;
   updatePublicControls();
@@ -1044,10 +1071,14 @@ function compareWith(record, fresh) {
   id('comparison-title').focus();
 }
 
-function applyComparison(reapply) {
+async function applyComparison(reapply) {
   if (!editor || editor.mode !== 'compare' || editor.busy) return;
+  if (!reapply) {
+    const open = editor;
+    const reload = await askConfirm({ title: 'Reload the saved board?', text: 'Your draft is set aside and the form shows the saved board. Nothing is saved or deleted.', action: 'Reload saved board', keep: 'Keep my draft' });
+    if (!reload || editor !== open || editor.mode !== 'compare' || editor.busy) return;
+  }
   const { fresh, replacement, carried } = editor.comparison;
-  if (!reapply && !confirm('Discard your draft and reload the saved board?')) return;
   if (reapply && !replacement) return;
   accept(fresh);
   writeHold = false;
@@ -1823,8 +1854,10 @@ function githubMappedIssue(origin, mapping) {
   article.append(node('div', 'github-fields', node('label', '', 'Local issue state', state),
     githubButton('Save issue state', 'state-' + taskId,
       () => githubCommand('issue-state', { ...githubVersion(origin), taskId, state: state.value }, { changesBoard: true, origin })),
-    githubButton('Unlink issue', 'unlink-' + taskId, () => {
-      if (githubActionCurrent(origin) && window.confirm('Remove this GitHub link and keep the local task?')) {
+    githubButton('Unlink issue', 'unlink-' + taskId, async () => {
+      if (!githubActionCurrent(origin)) return;
+      const unlink = await askConfirm({ title: 'Unlink this GitHub issue?', text: 'The local task stays as it is. The link to the GitHub issue is removed from this board; nothing changes on GitHub.', action: 'Unlink issue', keep: 'Keep the link' });
+      if (unlink && githubActionCurrent(origin)) {
         void githubCommand('unlink', { ...githubVersion(origin), taskId }, { changesBoard: true, origin });
       }
     })));
@@ -2403,7 +2436,10 @@ function initialDraft() {
 
 async function quit() {
   if (quitting || !token || initializing || editor || reviewForm) return;
-  if (initialDraft() && !confirm('Discard the unfinished board setup and quit?')) return;
+  if (initialDraft()) {
+    const leave = await askConfirm({ title: 'Quit without creating the board?', text: 'The project name or backup you chose is not saved.', action: 'Quit', keep: 'Keep setting up' });
+    if (!leave || quitting || !token || initializing || editor || reviewForm) return;
+  }
   quitting = true;
   invalidatePublic();
   id('quit').disabled = true;
@@ -2475,6 +2511,12 @@ id('refresh-review').addEventListener('click', refreshReviewHistory);
 id('download-review-archive').addEventListener('click', downloadReviewArchive);
 id('review-cycle-link').addEventListener('click', () => { id('review-cycle-instructions').open = true; });
 id('edit-form').addEventListener('submit', saveEditor);
+id('confirm-keep').addEventListener('click', () => confirming?.(false));
+id('confirm-action').addEventListener('click', () => confirming?.(true));
+id('confirm-dialog').addEventListener('cancel', (event) => {
+  event.preventDefault();
+  confirming?.(false);
+});
 id('close-editor').addEventListener('click', () => closeEditor());
 id('edit-dialog').addEventListener('cancel', (event) => {
   event.preventDefault();
