@@ -23,7 +23,7 @@ export const idOf = (block) => /handover-id: ([0-9a-f]{32})/.exec(block?.reason 
  * A world: user level (`auto` by default, with this project allowed), a project folder, one Claude Code process
  * (CLAUDE_PID 4242) in hc terminal t1, and a scripted driver whose screen the test changes.
  */
-export function sim(t, { level = 'auto', allow = true, pid = '4242', terminal = 't1', project } = {}) {
+export function sim(t, { level = 'auto', allow = true, pid = '4242', terminal = 't1', terminalVar = 'HC_TERMINAL_ID', project } = {}) {
   const { dir, env } = tempState(t);
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'smartzone-sim-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -31,7 +31,7 @@ export function sim(t, { level = 'auto', allow = true, pid = '4242', terminal = 
   writeJsonAtomic(dir, 'user.json', { schema: 1, level, autoProjects: allow ? [root] : [] });
   const base = Date.now() - 10 * 60000; // fake hook times sit before the real file times
   const at = (s) => base + s * 1000;
-  const hookEnv = { ...env, CLAUDE_PID: pid, ...(terminal ? { HC_TERMINAL_ID: terminal } : {}) };
+  const hookEnv = { ...env, CLAUDE_PID: pid, ...(terminal ? { [terminalVar]: terminal } : {}) };
   const typed = [];
   const screen = { inspect: { live: true, pid: Number(pid), cwd: root, activity: 'idle' }, empty: true, type: true };
   const fake = {

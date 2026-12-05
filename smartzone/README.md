@@ -41,3 +41,13 @@ npm run test:smartzone
   needs the watcher and a verified terminal driver (hc, herdr or tmux). The watcher types only `/clear` and the fixed
   resume line, and only when every check in contract 10.4 holds; anything it cannot confirm is a refusal, and the
   status line then says "type /clear".
+
+## Linux
+
+- **State folder:** `$XDG_STATE_HOME/kitflint-smartzone`, or `~/.local/state/kitflint-smartzone`. It must be a real
+  folder you own, mode 0700, with files 0600; anything else is refused with "State folder is not private".
+- **Typing `/clear` automatically** needs the watcher (`smartzone watch`) and a terminal driver. On Linux that is tmux:
+  start Claude Code inside tmux so its hooks see `TMUX_PANE`. Without a driver, SmartZone saves the handover and the
+  status line and strip say "type /clear"; the person types it.
+- **Tested:** in a Node 24.22.1 Debian 12 container as a non-root user. The tmux driver was tested against a scripted
+  stand-in for tmux, not a real tmux server yet.
