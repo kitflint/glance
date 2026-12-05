@@ -44,8 +44,8 @@ class RequestFailure extends Error {
   }
 }
 
-async function api(route, body) {
-  const headers = {};
+async function api(route, body, extraHeaders = {}) {
+  const headers = { ...extraHeaders };
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(route, {
@@ -145,6 +145,7 @@ function stateFrom(payload) {
 }
 
 function accept(payload, { fromGithubRead = false, refreshGithub = false } = {}) {
+  boardEpoch++; // GML-U05: a check that started before this is discarded
   const boardChanged = confirmed?.snapshot.boardId !== payload.snapshot.boardId;
   const changed = boardChanged || confirmed?.version !== payload.version;
   confirmed = stateFrom(payload);
@@ -183,6 +184,44 @@ function handleReadFailure(error) {
   } else {
     notice(error instanceof RequestFailure ? error.message : 'Host unavailable', true);
   }
+}
+
+// GML-U05: while the tab is visible, check the saved board every few seconds and show changes made by an assistant or
+// another tab. An open draft is never touched: the editor gets a note, and saving uses the existing compare screen.
+const autoRefreshMs = 4000;
+let boardEpoch = 0;
+let autoTimer;
+let autoChecking = false;
+
+function scheduleAutoRefresh() {
+  clearInterval(autoTimer);
+  autoTimer = undefined;
+  if (document.visibilityState === 'visible') autoTimer = setInterval(() => { void autoRefresh(); }, autoRefreshMs);
+}
+
+function autoRefreshBlocked() {
+  return autoChecking || screen !== 'board' || !confirmed || !token || checking || initializing || quitting || preparing ||
+    writeHold || githubBusy || publicBusy || confirming || reviewForm || id('detail-dialog').open || (editor && editor.busy);
+}
+
+async function autoRefresh() {
+  if (document.visibilityState !== 'visible' || autoRefreshBlocked()) return;
+  const epoch = boardEpoch;
+  autoChecking = true;
+  let payload;
+  // The header only marks the read as a background check for tests and logs; the host treats it like any read.
+  try { payload = await api('/api/board', undefined, { 'X-Glance-Check': 'auto' }); } catch { return; } finally { autoChecking = false; }
+  if (epoch !== boardEpoch || !payload?.initialized || autoRefreshBlocked()) return;
+  if (payload.version === confirmed.version && payload.snapshot.boardId === confirmed.snapshot.boardId) return;
+  if (editor) {
+    if (editor.mode !== 'edit') return;
+    id('edit-stale').textContent = 'The saved board changed while you were editing (revision ' + payload.snapshot.revision +
+      '). Saving shows both versions to compare first.';
+    id('edit-stale').hidden = false;
+    return;
+  }
+  accept(payload);
+  notice('Updated: the saved board changed to revision ' + payload.snapshot.revision + '.');
 }
 
 async function refreshBoard() {
@@ -972,6 +1011,8 @@ function setEditorControls() {
 function buildEditor(record, carried = {}) {
   id('edit-title').textContent = record.spec.title;
   id('edit-version').textContent = 'Opened at revision ' + record.base.snapshot.revision + (record.spec.note ? ' · ' + record.spec.note : '');
+  id('edit-stale').hidden = true;
+  id('edit-stale').textContent = '';
   record.controls = new Map(record.spec.fields.map((field) => [field.key, fieldControl(field)]));
   for (const [key, control] of record.controls) control.set(record.spec.saved[key]);
   record.baseline = editorValues(record);
@@ -2606,6 +2647,11 @@ id('more-menu').addEventListener('keydown', (event) => {
 id('more-actions').addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !id('more-menu').hidden) { event.preventDefault(); setMoreMenu(false, true); }
 });
+document.addEventListener('visibilitychange', () => {
+  scheduleAutoRefresh();
+  if (document.visibilityState === 'visible') void autoRefresh();
+});
+scheduleAutoRefresh();
 document.addEventListener('click', (event) => {
   if (!id('more-menu').hidden && !event.target.closest?.('.more')) setMoreMenu(false);
 });

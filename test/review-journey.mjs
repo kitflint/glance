@@ -355,7 +355,9 @@ try {
     const expectedConflict = item.stage === 'version conflict preserves review draft and shows stale state' && item.code === '409 (Conflict)';
     const expectedInterruption = ['lost-after-save', 'aborted-before-host'].includes(item.stage) &&
       ['net::ERR_FAILED', 'net::ERR_ABORTED'].includes(item.code);
-    return !expectedConflict && !expectedInterruption;
+    // GML-U05: a background board check in flight when the host stops is refused.
+    const expectedQuitCheck = item.stage === 'Quit and observe host and listener closure' && item.code === 'net::ERR_CONNECTION_REFUSED';
+    return !expectedConflict && !expectedInterruption && !expectedQuitCheck;
   });
   assert.deepEqual(unexpectedErrors, []);
 } catch (error) {

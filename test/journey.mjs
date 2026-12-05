@@ -312,6 +312,9 @@ try {
   await other.getByRole('heading', { name: 'Journey board', exact: true }).waitFor();
   const localDraft = await editProject(page, 'Keep my unsaved goal');
   await save(await editProject(other, 'Saved in the other tab'));
+  stage = 'GML-U05: the open draft gets a note when the other tab saves, and is not overwritten';
+  await localDraft.getByText(/^The saved board changed while you were editing \(revision \d+\)\. Saving shows both versions to compare first\.$/).waitFor({ timeout: 10000 });
+  assert.equal(await localDraft.getByLabel('Goal', { exact: true }).inputValue(), 'Keep my unsaved goal');
   await localDraft.getByRole('button', { name: 'Save changes', exact: true }).click();
   await localDraft.getByRole('heading', { name: 'This board changed', exact: true }).waitFor();
   await localDraft.getByText('Saved in the other tab', { exact: false }).waitFor();

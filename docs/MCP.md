@@ -77,6 +77,8 @@ Only add the exact final argument `--allow-writes` when you intend to grant loca
 
 The equivalent developer command is `npm run mcp -- --root "D:/Boards/MyProject" --allow-writes`. Write mode opens the existing board in writable mode for both reads and updates. Even a read in that mode can apply SQLite rollback-journal recovery or writable configuration.
 
+An open Glance tab shows an assistant's saved change within a few seconds while the tab is visible. If you are editing in Glance at that moment, your draft is kept, and saving shows both versions to compare first.
+
 `glance_update_board` takes `boardId`, `expectedVersion` and one operation. It can edit the project, add or edit milestones, workstreams, tasks and criteria, and append evidence. It cannot initialize, import, recover, restore, export or delete a board, record human acceptance, verify evidence, execute commands or mutate GitHub. The response includes the saved board ID, version and timestamp, whether the change committed and any created IDs. A valid no-op retains the saved version.
 
 On a version conflict, read the saved board and decide whether the change still applies. After a lost response, unknown outcome or disconnect, read and compare the saved board before issuing another update. The adapter never retries or replays a change. Cancelling a pending request closes the connection and cannot undo a committed change. Wait for the previous process to exit before starting another connection. The adapter does not reconnect automatically, and forced termination, such as Windows ending the process or `kill -9` on Linux, can exit without application cleanup.

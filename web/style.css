@@ -166,6 +166,8 @@ dialog::backdrop { background: #17171790; }
 .terms dl { display: grid; gap: .35rem; margin: .5rem 0 0; }
 .terms dt { font-weight: 600; color: var(--ink); font-size: .88rem; }
 .term-note { margin: 0; font-size: .85rem; }
+.edit-stale { margin-top: .35rem; padding: .35rem .6rem; border-radius: 8px; background: #fff4d6; color: #5c4400; font-size: .85rem; }
+.edit-stale[hidden] { display: none; }
 .confirm-dialog { width: min(calc(100% - 24px), 440px); display: grid; gap: .75rem; }
 .confirm-dialog:not([open]) { display: none; }
 .confirm-dialog h2 { margin: 0; font-size: 1.15rem; }

@@ -233,7 +233,8 @@ try {
   let freshReads = 0;
   const boardUrl = launch.origin + '/api/board';
   const reportUrl = launch.origin + '/api/public-report';
-  page.on('request', (request) => { if (request.url() === boardUrl) freshReads++; });
+  // GML-U05: background checks are marked and do not count as the fresh read a download makes.
+  page.on('request', (request) => { if (request.url() === boardUrl && !request.headers()['x-glance-check']) freshReads++; });
   await page.goto(launch.launchUrl, { waitUntil: 'domcontentloaded', timeout: 8000 });
   await page.locator('#project-name').waitFor();
   stage = 'local truthful headings and review badge colors';
