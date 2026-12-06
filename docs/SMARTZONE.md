@@ -6,8 +6,10 @@ session over to a fresh one.
 
 - **Status:** SmartZone is not part of the v0.2.0 release. It is a preview for private use, and its acceptance is still
   open.
-- **What it never does:** it never sends a message to keep a cache warm. It never makes a network call. It never
-  reads or stores what you or the model wrote.
+- **What it never does:** it never sends a message to keep a cache warm, and it never makes a network call.
+- **What it reads and keeps:** it reads Claude Code's session log only for token counts, and its records hold no
+  prompt or reply text. When a handover passes its checks, a copy of that handover file, and the list of changed file
+  names from `git status`, are kept in the private state folder. See [Privacy](PRIVACY.md#smartzone-session-meter).
 
 ## Install and uninstall
 
@@ -131,8 +133,8 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 ```
 
 - **Dry run:** every command takes `--dry-run`, which shows what would change and changes nothing.
-- **Usage limit:** when your usage limit is reached, the guard pauses by itself and types nothing. The strip says the
-  guard is paused.
+- **Usage limit:** when your usage limit is reached, the watcher types nothing. The guard does not pause by itself
+  yet; use `pause` if you want it to stop asking.
 
 ## Recovery
 

@@ -68,6 +68,26 @@ test('uninstall restores the settings byte for byte, and only if they are unchan
   assert.equal(uninstall({ settingsPath, folder: dir }).ok, false, 'nothing left to undo');
 });
 
+test('uninstall --dry-run changes nothing (GML-S11 review m4)', (t) => {
+  const { dir } = tempState(t);
+  const settingsPath = copy(t);
+  install({ settingsPath, folder: dir, level: 'handover' });
+  const installed = readFileSync(settingsPath);
+  const backups = readdirSync(join(dir, 'backups')).sort();
+  const dry = uninstall({ settingsPath, folder: dir, dryRun: true });
+  assert.equal(dry.ok, true);
+  assert.match(dry.message, /^Dry run: .*Nothing was changed\.$/);
+  assert.deepEqual(readFileSync(settingsPath), installed, 'settings untouched');
+  assert.deepEqual(readdirSync(join(dir, 'backups')).sort(), backups, 'install record kept');
+  assert.equal(readUserSettings(dir).level, 'handover', 'level kept');
+  assert.equal(uninstall({ settingsPath, folder: dir }).ok, true, 'the real uninstall still works afterwards');
+  assert.deepEqual(readFileSync(settingsPath), Buffer.from(original));
+  const created = copy(t, null);
+  install({ settingsPath: created, folder: dir });
+  assert.equal(uninstall({ settingsPath: created, folder: dir, dryRun: true }).ok, true);
+  assert.equal(existsSync(created), true, 'a file SmartZone created is kept by a dry run');
+});
+
 test('a missing settings file is created by install and removed again by uninstall', (t) => {
   const { dir } = tempState(t);
   const settingsPath = copy(t, null);

@@ -115,7 +115,7 @@ export function install({ settingsPath, folder, level = 'read', nodePath = proce
 const mkdirPrivate = (p) => mkdirSync(p, { recursive: true, mode: 0o700 });
 
 /** Restores the newest install's backup, byte for byte, if the settings are still exactly what that install wrote. */
-export function uninstall({ settingsPath, folder }) {
+export function uninstall({ settingsPath, folder, dryRun = false }) {
   const backups = join(folder, 'backups');
   const newest = existsSync(backups) ? readdirSync(backups).filter((n) => /^install-[0-9TZ.-]+\.json$/.test(n)).sort().pop() : undefined;
   const record = newest ? readJsonPrivate(join(backups, newest)) : undefined;
@@ -127,8 +127,10 @@ export function uninstall({ settingsPath, folder }) {
   if (record.existed) {
     const original = readFileSync(join(backups, record.backup));
     if (sha(original) !== record.beforeSha256) return { ok: false, message: 'The saved copy of your old settings does not match its checksum, so uninstall changed nothing.' };
+    if (dryRun) return { ok: true, message: 'Dry run: uninstall would put your old settings back byte for byte. Nothing was changed.' };
     writeAtomicBytes(settingsPath, original);
   } else {
+    if (dryRun) return { ok: true, message: 'Dry run: uninstall would remove the settings file SmartZone created. Nothing was changed.' };
     rmSync(settingsPath, { force: true });
   }
   rmSync(join(backups, newest), { force: true });

@@ -60,7 +60,7 @@ if (isMain) {
     const settingsPath = valueOf('--settings') ?? defaultSettingsPath();
     const r = command === 'install'
       ? install({ settingsPath, folder: folder.path, level: valueOf('--level') ?? 'read', dryRun: argv.includes('--dry-run') })
-      : uninstall({ settingsPath, folder: folder.path });
+      : uninstall({ settingsPath, folder: folder.path, dryRun: argv.includes('--dry-run') });
     if (r.diff) process.stdout.write(`Change to ${settingsPath}:\n${r.diff}\n\n`);
     process.stdout.write(`${r.message}\n`);
     process.exit(r.ok ? 0 : 1);
