@@ -1,7 +1,8 @@
 // Settings that S03 needs (contract section 7): the person's lines and cooling minutes from user.json, and a project
 // file's handoverAt line, which may only lower the person's line. Modes are read by the guard (GML-S05), not here.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { readJsonPrivate } from './atomic.mjs';
 
 const isCount = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -99,4 +100,10 @@ export function readProjectHandoverAt(projectRoot) {
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+/** Claude Code's user settings file: CLAUDE_CONFIG_DIR when it is absolute, else ~/.claude (the file install targets). */
+export function defaultSettingsPath(env = process.env) {
+  const base = env.CLAUDE_CONFIG_DIR && isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : join(homedir(), '.claude');
+  return join(base, 'settings.json');
 }

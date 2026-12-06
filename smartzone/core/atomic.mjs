@@ -27,6 +27,13 @@ export function writeJsonAtomic(folder, name, value, { limit = recordLimitBytes,
 
 /** Reads a private JSON file without following a link, at most `limit` bytes. Returns undefined when unusable. */
 export function readJsonPrivate(path, limit = recordLimitBytes) {
+  const bytes = readPrivateBytes(path, limit);
+  if (bytes === undefined) return undefined;
+  try { return JSON.parse(bytes.toString('utf8')); } catch { return undefined; }
+}
+
+/** The bytes of a private state file (same checks as readJsonPrivate), or undefined. */
+export function readPrivateBytes(path, limit = recordLimitBytes) {
   if (privateFileReason(path)) return undefined;
   let fd;
   try {
@@ -40,7 +47,7 @@ export function readJsonPrivate(path, limit = recordLimitBytes) {
       if (n === 0) break;
       read += n;
     }
-    return JSON.parse(buffer.subarray(0, read).toString('utf8'));
+    return buffer.subarray(0, read);
   } catch {
     return undefined;
   } finally {

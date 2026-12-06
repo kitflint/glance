@@ -3,9 +3,9 @@
 // the person's own settings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tempState } from './helpers.mjs';
 import { hookScript, install, nodeProblem, statusLineScript, uninstall } from '../hooks/install.mjs';
 import { readUserSettings } from '../core/settings.mjs';
@@ -86,6 +86,25 @@ test('uninstall --dry-run changes nothing (GML-S11 review m4)', (t) => {
   install({ settingsPath: created, folder: dir });
   assert.equal(uninstall({ settingsPath: created, folder: dir, dryRun: true }).ok, true);
   assert.equal(existsSync(created), true, 'a file SmartZone created is kept by a dry run');
+});
+
+test('GML-S11 m5: a settings file that is a link is refused, and a file keeps its own mode', { skip: process.platform === 'win32' && 'symlinks and modes are POSIX here' }, (t) => {
+  const { dir } = tempState(t);
+  const target = copy(t);
+  const link = join(dirname(target), 'linked-settings.json');
+  symlinkSync(target, link);
+  const before = readFileSync(target);
+  const r = install({ settingsPath: link, folder: dir });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /is a link, so SmartZone changed nothing/);
+  assert.equal(lstatSync(link).isSymbolicLink(), true);
+  assert.deepEqual(readFileSync(target), before);
+  chmodSync(target, 0o644);
+  assert.equal(install({ settingsPath: target, folder: dir }).ok, true);
+  assert.equal(statSync(target).mode & 0o777, 0o644, 'install keeps the mode');
+  assert.equal(uninstall({ settingsPath: target, folder: dir }).ok, true);
+  assert.equal(statSync(target).mode & 0o777, 0o644, 'uninstall keeps the mode');
+  assert.deepEqual(readFileSync(target), before);
 });
 
 test('a missing settings file is created by install and removed again by uninstall', (t) => {

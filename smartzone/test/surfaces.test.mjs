@@ -2,13 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
 import { present } from '../core/format.mjs';
 import { meterText, jsonText } from '../bin/smartzone.mjs';
-import { tempState } from './helpers.mjs';
+import { tempState, tmpdir } from './helpers.mjs';
+import { install, uninstall } from '../hooks/install.mjs';
 
 const statusLineBin = fileURLToPath(new URL('../bin/statusline.mjs', import.meta.url));
 const sid = '5a3c9e1d-7b2f-4c8a-9d6e-0f1b2c3d4e5f';
@@ -41,15 +42,48 @@ test('when the cache is cold the next message says up to about N×, never a cach
   assert.doesNotMatch(r.stdout, /cache read/i);
 });
 
+// A shell built-in that reads all of its input, not a new Node process: starting Node can take about 2 s on a cold
+// Windows runner, which is the status line's own limit for the other command, and the test would race it.
+const theirs = process.platform === 'win32' ? 'more >NUL & echo THEIRS' : 'cat >/dev/null; echo THEIRS';
+
+/** A user settings folder (CLAUDE_CONFIG_DIR) holding a settings file with the person's own status line. */
+function userSettings(t, command = theirs) {
+  const config = mkdtempSync(join(tmpdir(), 'smartzone-config-'));
+  t.after(() => rmSync(config, { recursive: true, force: true }));
+  const settingsPath = join(config, 'settings.json');
+  if (command !== null) writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command } }), { mode: 0o600 });
+  return { config, settingsPath };
+}
+
 test('an existing status-line command is kept and shown beside ours', (t) => {
   const { dir, env } = tempState(t);
-  mkdirSync(join(dir, 'backups'), { mode: 0o700 });
-  // A shell built-in that reads all of its input, not a new Node process: starting Node can take about 2 s on a cold
-  // Windows runner, which is the status line's own limit for the other command, and the test would race it.
-  const command = process.platform === 'win32' ? 'more >NUL & echo THEIRS' : 'cat >/dev/null; echo THEIRS';
-  writeFileSync(join(dir, 'backups', 'settings-2026-12-04T01-00-00Z.json'), JSON.stringify({ statusLine: { type: 'command', command } }), { mode: 0o600 });
-  const r = run(env, input(dir));
+  const { config, settingsPath } = userSettings(t);
+  assert.equal(install({ settingsPath, folder: dir }).ok, true);
+  const r = run({ ...env, CLAUDE_CONFIG_DIR: config }, input(dir));
   assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}THEIRS$/);
+});
+
+test('GML-S11 m6: the previous command runs only for the current install in the user settings file', (t) => {
+  const { dir, env } = tempState(t);
+  const user = userSettings(t);
+  const other = userSettings(t);
+  // Installed into another settings file (say a project's): its command never runs for the user's sessions.
+  assert.equal(install({ settingsPath: other.settingsPath, folder: dir }).ok, true);
+  assert.doesNotMatch(run({ ...env, CLAUDE_CONFIG_DIR: user.config }, input(dir)).stdout, /│/, 'another settings file');
+  assert.equal(uninstall({ settingsPath: other.settingsPath, folder: dir }).ok, true);
+  // After uninstall, an old settings backup is left behind but no install record: nothing runs.
+  assert.doesNotMatch(run({ ...env, CLAUDE_CONFIG_DIR: other.config }, input(dir)).stdout, /│/, 'after uninstall');
+  // A fresh install into a user settings file that did not exist yet has no previous command, whatever old backup is left.
+  const fresh = userSettings(t, null);
+  assert.equal(install({ settingsPath: fresh.settingsPath, folder: dir }).ok, true);
+  assert.doesNotMatch(run({ ...env, CLAUDE_CONFIG_DIR: fresh.config }, input(dir)).stdout, /│/, 'stale backup');
+  assert.equal(uninstall({ settingsPath: fresh.settingsPath, folder: dir }).ok, true);
+  // A backup that no longer matches its checksum is not run.
+  assert.equal(install({ settingsPath: user.settingsPath, folder: dir }).ok, true);
+  const backup = readdirSync(join(dir, 'backups')).filter((n) => n.startsWith('settings-')).sort().pop();
+  assert.match(run({ ...env, CLAUDE_CONFIG_DIR: user.config }, input(dir)).stdout, /│ {2}THEIRS/, 'the matching case runs');
+  writeFileSync(join(dir, 'backups', backup), JSON.stringify({ statusLine: { type: 'command', command: theirs + ' changed' } }), { mode: 0o600 });
+  assert.doesNotMatch(run({ ...env, CLAUDE_CONFIG_DIR: user.config }, input(dir)).stdout, /│/, 'changed backup');
 });
 
 test("SmartZone's own command in the backup is not run again", (t) => {

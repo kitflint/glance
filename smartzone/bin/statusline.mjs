@@ -5,13 +5,14 @@
 // and its first line is shown beside ours (S03 criterion 4). This file, not the core, is the one place that may start
 // a process, and only that command.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
-import { readJsonPrivate } from '../core/atomic.mjs';
+import { readJsonPrivate, readPrivateBytes } from '../core/atomic.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
-import { readUserSettings } from '../core/settings.mjs';
+import { defaultSettingsPath, readUserSettings } from '../core/settings.mjs';
 import { guardNote, present } from '../core/format.mjs';
 import { leavingSoonNote } from '../core/cold.mjs';
 import { readGuard } from '../core/guard-store.mjs';
@@ -32,13 +33,23 @@ function readStdin(limit = 1024 * 1024) {
   });
 }
 
-/** The previous status-line command, from the newest settings backup, unless it is SmartZone's own. */
-export function previousCommand(folder) {
+/**
+ * The person's previous status-line command, kept from before install, unless it is SmartZone's own. It comes only
+ * from the current install (the newest install record, which uninstall removes), only when that install is in the user
+ * settings file, and only from the backup that record names with a matching checksum: never from another settings
+ * file or an old backup (GML-S11 review m6). Anything else means no previous command.
+ */
+export function previousCommand(folder, env = process.env) {
   const backups = join(folder, 'backups');
   if (!existsSync(backups)) return undefined;
-  const newest = readdirSync(backups).filter((n) => /^settings-[0-9TZ:.-]+\.json$/.test(n)).sort().pop();
-  if (!newest) return undefined;
-  const command = readJsonPrivate(join(backups, newest), 1024 * 1024)?.statusLine?.command;
+  const newest = readdirSync(backups).filter((n) => /^install-[0-9TZ.-]+\.json$/.test(n)).sort().pop();
+  const record = newest ? readJsonPrivate(join(backups, newest)) : undefined;
+  if (record?.schema !== 1 || record.settingsPath !== defaultSettingsPath(env) || record.existed !== true) return undefined;
+  if (typeof record.backup !== 'string' || !/^settings-[0-9TZ:.-]+\.json$/.test(record.backup)) return undefined;
+  const bytes = readPrivateBytes(join(backups, record.backup), 4 * 1024 * 1024);
+  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== record.beforeSha256) return undefined;
+  let command;
+  try { command = JSON.parse(bytes.toString('utf8'))?.statusLine?.command; } catch { return undefined; }
   return typeof command === 'string' && command.trim() && !ownCommand.test(command) && !command.includes(ownPath) ? command : undefined;
 }
 
