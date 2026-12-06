@@ -109,9 +109,31 @@ export function writeLaunchPage(parent: string, link: string, view?: ChainView):
   }
 }
 
+/** The only Linux opener target: a launch page in a folder made by writeLaunchPage (R056 note). */
+const launchPagePattern = /^\/.+\/open-[A-Za-z0-9]{6}\/launch\.html$/;
+
+/**
+ * Removes the launch page after `ms`, or when the host closes, whether closing succeeded or failed. Both outcomes are
+ * handled, so a failed close never becomes an unhandled rejection (R056 Minor 1).
+ */
+export function removeWhenClosed(closed: Promise<unknown>, remove: () => void, ms = 120_000): void {
+  const timer = setTimeout(remove, ms);
+  timer.unref();
+  const done = () => { clearTimeout(timer); remove(); };
+  closed.then(done, done);
+}
+
+/**
+ * The extra line printed when the Linux default folder could not be prepared: the chmod hint only when the folder
+ * exists and others can use it, the real cause in that case (R056 Minor 2). Empty otherwise.
+ */
+export function boardFolderHint(info: { isDirectory: boolean; mode: number } | undefined, hint: string): string {
+  return info?.isDirectory && (info.mode & 0o077) !== 0 ? 'It must be a folder only you can use (mode 0700). ' + hint : '';
+}
+
 /** Starts the opener detached, with no shell and no output. Resolves false if it could not be started. */
 export function openBrowser(target: string, windows: boolean, systemRoot?: string): Promise<boolean> {
-  if (windows ? !launchLinkPattern.test(target) : !target.startsWith('/') || !target.endsWith('/launch.html')) return Promise.resolve(false);
+  if (windows ? !launchLinkPattern.test(target) : !launchPagePattern.test(target)) return Promise.resolve(false);
   const { command, args } = openerCommand(target, windows, systemRoot);
   return new Promise((resolve) => {
     try {

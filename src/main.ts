@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import { lstatSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { posix } from 'node:path';
 import { startHost } from './host.ts';
 import { chmodHint, isWindows, lockDirectoryFor, looksLikeRoot, messages, posixOwnerHome, startSupported } from './platform.ts';
-import { defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, startText, writeLaunchPage } from './start.ts';
+import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, removeWhenClosed, startText, writeLaunchPage } from './start.ts';
 
 /** Linux (R055 F1): the private folder for launch pages, beside the lock folder. */
 function launchPageFolder(): string | undefined {
@@ -25,7 +26,11 @@ if (!startSupported()) {
   const root = args.root ?? defaultBoardFolder(process.env, homedir(), isWindows);
   if (root === undefined || (isDefault && !ensureBoardFolder(root, isWindows))) {
     console.error('Glance could not prepare its default board folder' + (root ? ' at ' + root : '') + '.');
-    if (root && !isWindows) console.error('It must be a folder only you can use (mode 0700). ' + chmodHint(root, 'folder').replace('g-w,o-w', 'go-rwx'));
+    if (root && !isWindows) {
+      const info = lstatSync(root, { throwIfNoEntry: false });
+      const hint = boardFolderHint(info && { isDirectory: info.isDirectory(), mode: info.mode }, chmodHint(root, 'folder').replace('g-w,o-w', 'go-rwx'));
+      if (hint) console.error(hint);
+    }
     console.error('Choose a folder instead: ' + messages.usage);
     process.exitCode = 1;
   } else {
@@ -44,11 +49,7 @@ if (!startSupported()) {
             const folder = launchPageFolder();
             const page = folder ? writeLaunchPage(folder, host.launchUrl) : undefined;
             opening = page && await openBrowser(page.file, false) ? 'opening' : 'not-opened';
-            if (page) {
-              const timer = setTimeout(page.remove, 120_000);
-              timer.unref();
-              void host.closedPromise.finally(() => { clearTimeout(timer); page.remove(); });
-            }
+            if (page) removeWhenClosed(host.closedPromise, page.remove);
           }
         }
         const text = startText({ terminal, root, isDefault, opening, launchUrl: host.launchUrl, origin: host.origin });

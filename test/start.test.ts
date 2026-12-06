@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, startText, writeLaunchPage } from '../src/start.ts';
+import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, removeWhenClosed, startText, writeLaunchPage } from '../src/start.ts';
 
 const isWindows = process.platform === 'win32';
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -69,6 +69,35 @@ test('U01 the opener is never started for anything but Glance\'s own target (R05
   assert.equal(await openBrowser('http://127.0.0.1:5/#launch=a b', true), false);
   assert.equal(await openBrowser('http://127.0.0.1:5/#launch=abc', false), false, 'Linux never receives the link');
   assert.equal(await openBrowser('relative/launch.html', false), false);
+  assert.equal(await openBrowser('/home/p/anything/launch.html', false), false, 'only a writeLaunchPage folder (R056)');
+});
+
+test('U01 the launch page is removed when the host closes, even if closing fails, with no unhandled rejection (R056)', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    let removed = 0;
+    removeWhenClosed(Promise.reject(new Error('Host closure could not be confirmed')), () => { removed += 1; }, 60_000);
+    removeWhenClosed(Promise.resolve(), () => { removed += 1; }, 60_000);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(removed, 2);
+    let late = 0;
+    removeWhenClosed(new Promise(() => {}), () => { late += 1; }, 20);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(late, 1, 'the timer removes the page when the host is still running');
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('U01 the chmod hint is shown only when the folder exists and others can use it (R056)', () => {
+  const hint = "Fix it with: chmod go-rwx '/home/p/.local/share/kitflint-glance/board'";
+  assert.equal(boardFolderHint({ isDirectory: true, mode: 0o40755 }, hint), 'It must be a folder only you can use (mode 0700). ' + hint);
+  assert.equal(boardFolderHint({ isDirectory: true, mode: 0o40700 }, hint), '', 'a 0700 folder failed for another reason');
+  assert.equal(boardFolderHint(undefined, hint), '', 'a missing folder (mkdir or parent refused)');
+  assert.equal(boardFolderHint({ isDirectory: false, mode: 0o100644 }, hint), '');
 });
 
 test('U01 Windows: a junction in a parent of the default folder is refused and nothing is made through it (R055 F2)', { skip: !isWindows && 'Windows junctions' }, () => {

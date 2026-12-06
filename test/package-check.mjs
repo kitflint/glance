@@ -5,7 +5,7 @@
 // The unpacked package gets this checkout's node_modules through a link, because no download is allowed.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +83,10 @@ try {
   run(windows ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xzf', tgz, '-C', unpacked]);
   const pkg = join(unpacked, 'package');
   assert.ok(!existsSync(join(pkg, 'src')) && !existsSync(join(pkg, 'test')) && !existsSync(join(pkg, 'smartzone', 'test')));
+  for (const entry of ['main', 'mcp-main', 'mcp-setup']) {
+    const head = readFileSync(join(pkg, 'dist', entry + '.js'), 'utf8').split('\n', 1)[0];
+    assert.equal(head, '#!/usr/bin/env node', entry + '.js must start with a plain LF #! line, or npx fails on Linux');
+  }
   symlinkSync(join(repo, 'node_modules'), join(pkg, 'node_modules'), windows ? 'junction' : 'dir');
   stage = 'run the unpacked dist/main.js';
   record.origin = await startAndStop(process.execPath, [join(pkg, 'dist', 'main.js')], temp);
@@ -114,5 +118,4 @@ try {
   process.exitCode = 1;
 } finally {
   rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  void readdirSync;
 }
