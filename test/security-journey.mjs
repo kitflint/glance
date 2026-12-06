@@ -302,6 +302,9 @@ try {
   await page.getByRole('button', { name: 'Quit', exact: true }).click();
   await page.getByText('Shutdown requested', { exact: true }).waitFor();
   closed = await host.verifyExit(launch.origin);
+  // Longer than one Sessions strip interval (2 s): a page timer still calling the closed host shows up as a browser
+  // error every time, not only when it happens to fire before the check (GML-S10 CI, run 47627162836).
+  await new Promise((resolve) => setTimeout(resolve, 2500));
   assert(requests.local > 0);
   assert.equal(requests.outside, 0);
   assert.equal(dialogs, 0);

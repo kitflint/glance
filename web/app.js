@@ -117,6 +117,7 @@ let showZeroCounts = false;
 
 function forgetToken() {
   token = null;
+  stopSessionsStrip();
   try { sessionStorage.removeItem(sessionKey); } catch { /* Session storage is unavailable. */ }
 }
 
@@ -2738,25 +2739,49 @@ async function connectSession() {
 // GML-S04: the Sessions strip under the header. It reads /api/sessions on the same private connection, and its only
 // write is a handover request. If the strip cannot load, the board works exactly as before.
 async function sessionsCall(route, body) {
+  if (!token) throw new Error('session ended');
   const headers = { Authorization: 'Bearer ' + token };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(route, {
     method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body),
-    headers, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000),
+    headers, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(5000), sessionsAbort.signal]),
   });
   const payload = await response.json();
   if (response.status === 401) throw new Error('session ended');
   return payload?.error?.message ? { ok: false, message: payload.error.message } : payload;
 }
 
+let sessionsStrip;
+let sessionsAbort = new AbortController();
+let sessionsGeneration = 0;
+
 function startSessionsStrip() {
   const root = id('sessions');
   if (!root || root.dataset.mounted) return;
   root.dataset.mounted = '1';
-  import('/sessions-strip.js').then(({ mountStrip }) => mountStrip(root, {
-    load: () => sessionsCall('/api/sessions'),
-    ask: (sessionId) => sessionsCall(`/api/sessions/${encodeURIComponent(sessionId)}/request`, { kind: 'handover' }),
-  })).catch(() => { root.hidden = true; });
+  const generation = ++sessionsGeneration;
+  import('/sessions-strip.js').then(({ mountStrip }) => {
+    if (generation !== sessionsGeneration || !token) return; // the session ended while the module loaded
+    sessionsStrip = mountStrip(root, {
+      load: () => sessionsCall('/api/sessions'),
+      ask: (sessionId) => sessionsCall(`/api/sessions/${encodeURIComponent(sessionId)}/request`, { kind: 'handover' }),
+    });
+  }).catch(() => { root.hidden = true; });
+}
+
+// When the page's session ends (Quit, a refused token), the strip stops polling and any request in flight is aborted,
+// so nothing calls a host that has gone; the strip is cleared and can be mounted again by a later session.
+function stopSessionsStrip() {
+  sessionsGeneration += 1;
+  sessionsStrip?.stop();
+  sessionsStrip = undefined;
+  sessionsAbort.abort();
+  sessionsAbort = new AbortController();
+  const root = id('sessions');
+  if (!root) return;
+  delete root.dataset.mounted;
+  root.hidden = true;
+  root.replaceChildren();
 }
 
 void connectSession();
