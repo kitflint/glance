@@ -1,7 +1,7 @@
 // GML-10: Linux credential vault. Store choice, the Linux-only deadline, and the session-only (keyutils) note.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -230,7 +230,38 @@ withBoard('V04 a vault that reports lostOnRestart shows the session-only note; S
 const expect = process.env.KFG_KEYRING_EXPECT;
 const nativeSkip = process.platform !== 'linux' ? 'SKIP: native Linux keyring test runs on Linux only'
   : !expect ? 'SKIP: set KFG_KEYRING_EXPECT=secret-service|keyutils|locked|locked-held|none to name this runner\'s keyring set-up' : false;
+/**
+ * GML-16: why a session bus may still be reachable, or undefined when none can be. libdbus falls back to the systemd
+ * user bus at $XDG_RUNTIME_DIR/bus when DBUS_SESSION_BUS_ADDRESS is unset, and dbus-x11 can autolaunch one when
+ * DISPLAY is set; a keyring found that way answers as locked, not absent. Only a plain unix:path= address is judged.
+ */
+function reachableSessionBus(env: Record<string, string | undefined>, exists: (path: string) => boolean): string | undefined {
+  const address = env.DBUS_SESSION_BUS_ADDRESS;
+  if (address === undefined || address === '') {
+    if (env.XDG_RUNTIME_DIR && exists(env.XDG_RUNTIME_DIR + '/bus')) return 'the user bus at $XDG_RUNTIME_DIR/bus';
+    if (env.DISPLAY) return 'dbus-x11 autolaunch through DISPLAY';
+    return undefined;
+  }
+  const path = /^unix:path=([^,;]+)$/.exec(address)?.[1];
+  return path !== undefined && !exists(path) ? undefined : 'the address in DBUS_SESSION_BUS_ADDRESS';
+}
+
+test('V05a the no-keyring set-up must leave no session bus to reach (GML-16)', () => {
+  const none = () => false;
+  assert.equal(reachableSessionBus({}, none), undefined);
+  assert.equal(reachableSessionBus({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/bus', DISPLAY: ':0', XDG_RUNTIME_DIR: '/run/user/1' }, none), undefined);
+  assert.match(reachableSessionBus({ XDG_RUNTIME_DIR: '/run/user/1001' }, (p) => p === '/run/user/1001/bus')!, /XDG_RUNTIME_DIR/);
+  assert.match(reachableSessionBus({ DISPLAY: ':99' }, none)!, /DISPLAY/);
+  assert.match(reachableSessionBus({ DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1001/bus' }, () => true)!, /DBUS_SESSION_BUS_ADDRESS/);
+  assert.match(reachableSessionBus({ DBUS_SESSION_BUS_ADDRESS: 'unix:abstract=/tmp/dbus-x' }, none)!, /DBUS_SESSION_BUS_ADDRESS/);
+});
+
 withBoard('V05 native Linux vault: ' + (expect ?? 'unset'), { skip: nativeSkip }, async ({ connect, board, version }) => {
+  if (expect === 'none') {
+    const bus = reachableSessionBus(process.env, existsSync);
+    assert.equal(bus, undefined, 'KFG_KEYRING_EXPECT=none, but a session bus can still be reached through ' + bus
+      + '; a keyring found there answers as locked. Set DBUS_SESSION_BUS_ADDRESS to an unreachable unix:path= and unset DISPLAY.');
+  }
   const connection = connect({ vault: undefined });
   const started = performance.now();
   const result = await activate(connection, version);
