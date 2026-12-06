@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { A, B, C, idOf, idle, sim } from './kit/sim.mjs';
 import { handleHook } from '../hooks/handle.mjs';
 import { acquireLock } from '../core/guard-store.mjs';
+import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { startWatcher } from '../watcher/watch.mjs';
 import { guardCommand } from '../watcher/commands.mjs';
 
@@ -91,6 +92,56 @@ test('B5: the usage limit is reached: nothing is typed, and the strip says the g
   p.verified(A, 0);
   guardCommand(p.dir, 'pause', A, {});
   assert.equal(p.tile(A, 40).guardText, 'guard paused');
+});
+
+test('GML-S11 m7: at a usage limit with a known reset the guard pauses itself until the reset, and a person\'s pause is kept', (t) => {
+  const limited = (w, resetS) => ({ rate_limits: { seven_day: { used_percentage: 100, resets_at: Math.floor(w.at(resetS) / 1000) } } });
+  // The watcher pauses a verified session, the strip says so, and the pause ends by itself at the reset time.
+  const w = sim(t);
+  w.verified(A, 0);
+  w.statusLine(A, 31, 320000, limited(w, 600));
+  w.watch(35);
+  assert.equal(w.guard(A).state, 'PAUSED');
+  assert.equal(w.guard(A).pauseReason, 'usage limit');
+  assert.equal(w.tile(A, 40).guardText, 'guard paused');
+  w.watch(601);
+  assert.notEqual(w.guard(A).state, 'PAUSED', 'resumed after the reset');
+  // The hook path: a session at its limit is not asked for a handover (no Stop block) while paused.
+  const h = sim(t);
+  h.statusLine(A, 0);
+  h.request(A, 1);
+  h.statusLine(A, 2, 320000, limited(h, 600));
+  assert.notEqual(h.stop(A, 3).decision, 'block');
+  assert.equal(h.guard(A).state, 'PAUSED');
+  // No reset time: nothing is paused (the watcher still refuses to type, as in the test above).
+  const n = sim(t);
+  n.verified(A, 0);
+  n.statusLine(A, 31, 320000, { rate_limits: { seven_day: { used_percentage: 100 } } });
+  n.watch(35);
+  assert.notEqual(n.guard(A).state, 'PAUSED');
+  // A pause the person made is never given an end time by a usage limit.
+  const p = sim(t);
+  p.verified(A, 0);
+  guardCommand(p.dir, 'pause', A, {});
+  p.statusLine(A, 31, 320000, limited(p, 600));
+  p.watch(35);
+  p.watch(601);
+  assert.equal(p.guard(A).state, 'PAUSED');
+  assert.equal(p.guard(A).pauseReason, 'person');
+});
+
+test('GML-S11 m9: a tampered driver name or terminal id in a record is a refusal, never a crash', (t) => {
+  for (const [field, value] of [['driver', 'constructor'], ['driver', '__proto__'], ['driver', 'toString'], ['id', '-t'], ['id', 'a b']]) {
+    const w = sim(t);
+    w.verified(A, 0);
+    const path = join(w.dir, 'sessions', `${A}.json`);
+    const record = readJsonPrivate(path);
+    record.terminal[field] = value;
+    writeJsonAtomic(join(w.dir, 'sessions'), `${A}.json`, record);
+    const log = w.watch(35);
+    assert.equal(log[0].decision, 'manual', `${field} ${value}`);
+    noClear(w);
+  }
 });
 
 test('B5: an API error at the end of a turn: StopFailure is recorded, and the request is repeated at the next normal Stop', (t) => {

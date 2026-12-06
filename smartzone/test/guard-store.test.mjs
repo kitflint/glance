@@ -68,6 +68,22 @@ test('a crash before the rename leaves the old state at every state, and the eve
   }
 });
 
+test('GML-S11 m9: a journal file that is a link is never written through; the event still applies', { skip: process.platform === 'win32' && 'symlinks need privileges on Windows' }, (t) => {
+  const { dir } = tempState(t);
+  const [state, [extra, event, to]] = Object.entries(cases).find(([s]) => s !== 'DONE');
+  mkdirSync(join(dir, 'guard'), { mode: 0o700 });
+  mkdirSync(join(dir, 'journal'), { mode: 0o700 });
+  writeJsonAtomic(join(dir, 'guard'), `${sid}.json`, { ...newGuard(sid), state, ...extra });
+  const outside = join(mkdtempSync(join(tmpdir(), 'smartzone-outside-')), 'target.txt');
+  t.after(() => rmSync(join(outside, '..'), { recursive: true, force: true }));
+  writeFileSync(outside, 'untouched');
+  symlinkSync(outside, join(dir, 'journal', `${new Date(event.at).toISOString().slice(0, 10)}.jsonl`));
+  const r = applyEvent(dir, sid, event, auto);
+  assert.equal(r.ok, true);
+  assert.equal(readGuard(dir, sid).state, to);
+  assert.equal(readFileSync(outside, 'utf8'), 'untouched');
+});
+
 test('a lock held by a live owner is respected; a lock whose owner is gone is taken over', (t) => {
   const { dir } = tempState(t);
   const release = acquireLock(dir, 'x.lock');

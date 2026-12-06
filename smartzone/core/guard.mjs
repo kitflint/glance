@@ -22,6 +22,20 @@ export function effectiveMode({ level, tool = 'claude-code', headless = false, p
   return 'ask';
 }
 
+/**
+ * Row 24: the usage-limit event for a session's plan readings, or undefined. Sent only when a reported window is at
+ * 100% and every window at 100% has a known reset time still ahead, so the pause always ends by itself; without a
+ * reset time the watcher still refuses to type (10.4 item 5), and nothing is paused (GML-S11 review m7).
+ */
+export function usageLimitEvent(planLimits, at) {
+  const p = planLimits ?? {};
+  const full = [[p.sevenDayPct, p.sevenDayResetsAt], [p.fiveHourPct, p.fiveHourResetsAt]].filter(([pct]) => typeof pct === 'number' && pct >= 100);
+  if (!full.length) return undefined;
+  const resets = full.map(([, iso]) => (typeof iso === 'string' ? Date.parse(iso) : NaN));
+  if (resets.some((r) => !Number.isFinite(r) || r <= at)) return undefined;
+  return { type: 'usageLimit', at, resetAt: Math.max(...resets) };
+}
+
 export function newGuard(sessionId) {
   return {
     schema: 1, sessionId, state: 'ARMED', rev: 0,
@@ -80,7 +94,8 @@ export function transition(guard, event, ctx = {}) {
     };
     if (event.type === 'resume' && (g.pauseReason === 'person' || (g.pauseUntil && at >= g.pauseUntil))) restore();
     else if (event.type === 'tick' && g.pauseUntil && at >= g.pauseUntil) restore();
-    else if (event.type === 'usageLimit') g.pauseUntil = Math.max(g.pauseUntil ?? 0, event.resetAt ?? 0) || null;
+    // A usage limit never sets an end time on a pause the person made: only they resume it (GML-S11 m7).
+    else if (event.type === 'usageLimit') { if (g.pauseReason !== 'person') g.pauseUntil = Math.max(g.pauseUntil ?? 0, event.resetAt ?? 0) || null; }
     else if (!['Stop', 'watcher', 'PostToolUse', 'pause', 'resume', 'skip', 'tick'].includes(event.type)
       || (event.type === 'tick' && g.pausedFrom !== 'RESUMED')) {
       // Session facts still move the remembered state; any typing or block is dropped.

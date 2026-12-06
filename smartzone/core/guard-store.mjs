@@ -1,7 +1,7 @@
 // Guard files, locks, the journal and claims (contract 6.2 and 10). Each transition is one locked compare-and-set
 // write: the lock is taken, the guard is read, the pure transition runs, the `rev` is checked and the file is written
 // atomically, then the journal lines are appended. No lock is held across a wait.
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { sessionIdOrThrow, validHandoverId } from './ids.mjs';
@@ -45,7 +45,11 @@ function appendJournal(folder, lines) {
   if (!lines.length) return;
   const day = new Date(lines[0].at).toISOString().slice(0, 10);
   const text = lines.map((l) => JSON.stringify({ at: new Date(l.at).toISOString(), from: l.from, to: l.to, trigger: l.trigger, handoverId: l.handoverId ?? null, ...(l.whilePaused ? { whilePaused: true } : {}) })).join('\n') + '\n';
-  appendFileSync(join(sub(folder, 'journal'), `${day}.jsonl`), text, { mode: 0o600 });
+  // Appended without following a link (GML-S11 m9), created 0600 if new. The guard file is already written, so a
+  // journal that cannot be opened (a planted link, say) only loses these log lines; it never undoes or breaks the event.
+  let fd;
+  try { fd = openSync(join(sub(folder, 'journal'), `${day}.jsonl`), constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600); } catch { return; }
+  try { writeSync(fd, text); } finally { closeSync(fd); }
 }
 
 /**

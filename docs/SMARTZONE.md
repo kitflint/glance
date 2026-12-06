@@ -133,8 +133,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 ```
 
 - **Dry run:** every command takes `--dry-run`, which shows what would change and changes nothing.
-- **Usage limit:** when your usage limit is reached, the watcher types nothing. The guard does not pause by itself
-  yet; use `pause` if you want it to stop asking.
+- **Usage limit:** when a usage limit Claude Code reports reaches 100%, nothing is typed. If Claude Code also reports
+  when that limit resets, the guard pauses itself until then, and the strip says the guard is paused. A pause you made
+  yourself stays until you resume it.
 
 ## Recovery
 

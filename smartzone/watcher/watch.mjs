@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { effectiveMode } from '../core/guard.mjs';
+import { effectiveMode, usageLimitEvent } from '../core/guard.mjs';
 import { acquireLock, applyEvent, listGuards } from '../core/guard-store.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { M8 } from '../core/messages.mjs';
@@ -45,9 +45,11 @@ function readRecord(folder, sessionId) {
  */
 function verifyDriver(folder, record, { drivers, startTimeOf, platform }) {
   const pid = record.process?.claudePid, term = record.terminal;
-  if (!pid || !term?.id || !term.driver) return { ok: false, reason: 'no terminal id or pid from the session' };
-  const driver = drivers[term.driver];
-  if (!driver || driver.name === 'manual') return { ok: false, reason: 'no driver for this terminal' };
+  if (!Number.isInteger(pid) || pid <= 0 || typeof term?.id !== 'string' || typeof term.driver !== 'string') return { ok: false, reason: 'no terminal id or pid from the session' };
+  // The record is re-checked here, as at ingest: a tampered id or driver name is a refusal, never a crash (GML-S11 m9).
+  if (!/^[%A-Za-z0-9_.:][%A-Za-z0-9_.:-]{0,63}$/.test(term.id)) return { ok: false, reason: 'terminal id not usable' };
+  const driver = Object.hasOwn(drivers, term.driver) ? drivers[term.driver] : undefined;
+  if (!driver || driver.name === 'manual' || typeof driver.inspect !== 'function') return { ok: false, reason: 'no driver for this terminal' };
   const started = startTimeOf(pid, platform);
   if (!started) return { ok: false, reason: 'process start time unreadable' };
   if (!record.process.claudeStartedAt) {
@@ -97,6 +99,8 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
       }
       continue;
     }
+    const limit = usageLimitEvent(record.planLimits, now); // row 24, also for sessions with no hook running
+    if (limit) applyEvent(folder, guard.sessionId, limit, ctx);
     const ticked = applyEvent(folder, guard.sessionId, { type: 'tick', at: now }, ctx);
     for (const a of ticked.actions ?? []) {
       if (a.kind !== 'typeM8') continue;
