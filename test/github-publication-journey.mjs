@@ -52,14 +52,34 @@ async function editTitle(page, title, nextTitle) {
   return board;
 }
 
+// GML-U05: the page re-reads /api/board every 4 s in the background, marked with X-Glance-Check: auto. A background
+// read that finds a newer board makes an open GitHub panel reload its overview, which is correct, but it would replace
+// the replies these ordering checks hold back. Holds and counts here take only the page's own reads.
+const backgroundCheck = (request) => request.headers()['x-glance-check'] === 'auto';
+
+/** Parks background board checks until the returned function is called, then lets them go to the host. */
+async function quietBackgroundChecks(page) {
+  const url = localRoute(page, boardPath);
+  const parked = [];
+  const park = (route) => (backgroundCheck(route.request()) ? void parked.push(route) : route.fallback());
+  await page.route(url, park);
+  return async () => {
+    await page.unroute(url, park);
+    for (const route of parked) await route.continue().catch(() => {}); // the page may have given up after 9 s
+  };
+}
+
 async function holdLocalReply(page, path) {
   const url = localRoute(page, path);
+  let taken = false;
   const entered = Promise.withResolvers();
   // A route can fail before the caller starts awaiting captured().
   void entered.promise.catch(() => {});
   const released = Promise.withResolvers();
   const done = Promise.withResolvers();
   const handler = async (route) => {
+    if (taken || backgroundCheck(route.request())) return route.fallback();
+    taken = true;
     try {
       const response = await route.fetch({ timeout: 4000, maxRedirects: 0, maxRetries: 0 });
       assert(response.ok());
@@ -74,7 +94,7 @@ async function holdLocalReply(page, path) {
       done.resolve();
     }
   };
-  await page.route(url, handler, { times: 1 });
+  await page.route(url, handler);
   return {
     async captured() {
       let timer;
@@ -97,6 +117,12 @@ async function holdLocalReply(page, path) {
 }
 
 async function readOrdering(page, panel, openPanel, taskId, previousOverview) {
+  const releaseBackground = await quietBackgroundChecks(page);
+  try { await readOrderingChecks(page, panel, openPanel, taskId, previousOverview); }
+  finally { await releaseBackground(); }
+}
+
+async function readOrderingChecks(page, panel, openPanel, taskId, previousOverview) {
   const closePanel = () => panel.getByRole('button', { name: 'Close GitHub', exact: true }).click();
   const refreshBoard = async () => { await more(page); await page.getByRole('button', { name: 'Refresh board', exact: true }).click(); };
   const selector = panel.getByText('Review GitHub changes', { exact: true });
@@ -191,6 +217,7 @@ async function readOrdering(page, panel, openPanel, taskId, previousOverview) {
   // External adoption uses the matching Board, without recursively loading overview again.
   const reads = { overview: 0, board: 0 };
   const recordRead = (request) => {
+    if (backgroundCheck(request)) return;
     if (isPath(request, overviewPath)) reads.overview++;
     if (isPath(request, boardPath)) reads.board++;
   };
