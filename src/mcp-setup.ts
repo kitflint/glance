@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // GML-U09: prints the exact lines that connect an assistant to a Glance board, with the real paths filled in. It writes
 // nothing (no file, no assistant settings, no board), starts nothing and makes no network call.
 import { existsSync } from 'node:fs';
@@ -41,7 +42,9 @@ function main(argv: string[]): number {
   }
   const windows = process.platform === 'win32';
   const root = argv[1];
-  const script = fileURLToPath(new URL('./mcp-main.ts', import.meta.url));
+  // GML-U02: the built copy (dist/*.js) names the built server, the source copy the source server.
+  const own = fileURLToPath(import.meta.url);
+  const script = fileURLToPath(new URL('./mcp-main' + own.slice(own.lastIndexOf('.')), import.meta.url));
   const result = setupText({ execPath: process.execPath, script, root, allowWrites, windows });
   if (!result.ok) {
     process.stderr.write(result.message + '\n');

@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { createWriteStream, write, writev } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';

@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { homedir, userInfo } from 'node:os';
 import { posix } from 'node:path';
 import { startHost } from './host.ts';

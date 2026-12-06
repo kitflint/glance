@@ -42,6 +42,8 @@ KFG_PLAYWRIGHT_ROOT="$HOME/pw/node_modules/playwright-core" KFG_CHROME_EXECUTABL
 
 The existing targeted scripts are `test/review-journey.mjs`, `test/security-journey.mjs`, `test/github-journey.mjs`, `test/github-publication-journey.mjs` and `test/public-journey.mjs`. Use only local synthetic fixtures. A fixture's success marker does not establish live provider behavior, named assistant-client compatibility or public release. On Linux, Chrome's sandbox needs unprivileged user namespaces; Ubuntu 24.04 and later restrict them through AppArmor, so CI turns that restriction off for the run. Report any timeout, incomplete capture or unconfirmed shutdown alongside the observed results. See [Compatibility](docs/COMPATIBILITY.md) for the recorded scope.
 
+**Package build.** `npm run build` compiles `src/` to plain JavaScript in `dist/` with the project's own TypeScript, rewriting `.ts` imports to `.js`. `node test/package-check.mjs` rebuilds, compares `npm pack --dry-run` with the allowed file list, packs, unpacks and starts the packed `dist/main.js`. Add `--npx` to also install the package file offline and run `npx --offline kitflint-glance`. Use `--tgz <file>` on a system without npm. The package stays `"private": true`, so it cannot be published by mistake. Publishing needs the owner's separate approval each time.
+
 ## Board interface
 
 Module callers can use [openBoard(root)](src/board.ts) with the selected absolute local directory. Supply the board ID and expected saved version for edits, and close the Board when finished. The shared Board handles validation, persistence, recovery and export. The HTTP host authenticates browser requests, and the local browser session provides dedicated review and backup-only export actions.

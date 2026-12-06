@@ -4,9 +4,24 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": "24.22.1" },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "bin": {
+    "kitflint-glance": "dist/main.js",
+    "kitflint-glance-mcp": "dist/mcp-main.js",
+    "kitflint-glance-mcp-setup": "dist/mcp-setup.js"
+  },
+  "files": [
+    "dist/",
+    "web/",
+    "smartzone/",
+    "!smartzone/test/",
+    "THIRD-PARTY-NOTICES.md"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
     "test": "node --test --test-concurrency=1 test/board.test.ts test/store.test.ts test/host.test.ts",
     "test:all": "node --test --test-concurrency=1 \"test/*.test.ts\"",
     "test:smartzone": "node --test --test-concurrency=1 \"smartzone/test/*.test.mjs\"",
