@@ -83,7 +83,7 @@ if (isMain) {
     // Every command that changes something takes --dry-run and then changes nothing.
     const { doctorText, guardCommand, nowCommand, statusText } = await import('../watcher/commands.mjs');
     const { defaultDrivers } = await import('../watcher/drivers.mjs');
-    const { startWatcher, watchOnce } = await import('../watcher/watch.mjs');
+    const { startWatcher, watchOnce, watchOnceLocked } = await import('../watcher/watch.mjs');
     const { ensureStateFolder } = await import('../core/state-folder.mjs');
     const argv = process.argv.slice(3);
     const dryRun = argv.includes('--dry-run');
@@ -97,7 +97,12 @@ if (isMain) {
     else if (command === 'watch') {
       const drivers = defaultDrivers();
       const show = (log) => { for (const l of log) process.stdout.write(`${new Date().toISOString()}  ${l.sessionId.slice(0, 8)}  ${l.decision}${l.reason ? ` (${l.reason})` : ''}\n`); };
-      if (argv.includes('--once') || dryRun) { show(watchOnce({ folder: folder.path, drivers, dryRun })); process.exit(0); }
+      if (dryRun) { show(watchOnce({ folder: folder.path, drivers, dryRun })); process.exit(0); } // writes nothing
+      if (argv.includes('--once')) {
+        const log = watchOnceLocked({ folder: folder.path, drivers });
+        if (!log) { process.stdout.write('Another SmartZone watcher is already running; nothing was done.\n'); process.exit(0); }
+        show(log); process.exit(0);
+      }
       const stop = startWatcher(folder.path, { drivers }, { onLog: show });
       if (!stop) { process.stdout.write('Another SmartZone watcher is already running.\n'); process.exit(0); }
       process.on('SIGINT', () => { stop(); process.exit(0); });

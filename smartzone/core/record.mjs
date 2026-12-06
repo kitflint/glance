@@ -20,7 +20,7 @@ export function newRecord({ sessionId, projectRoot, transcriptPath, now }) {
     tokens: null, limits: null, lines: null, state: noReading,
     cache: { kind: 'none', ttlSeconds: null, lastRequestAt: null, expiresAt: null, warmReported: null, recacheTokensIfCold: null, coldReason: null, exactFrom: null },
     planLimits: { sevenDayPct: null, sevenDayResetsAt: null, fiveHourPct: null, fiveHourResetsAt: null },
-    process: { claudePid: null, claudeStartedAt: null }, terminal: { driver: null, id: null },
+    process: { claudePid: null, claudeStartedAt: null, claudePidSeenAt: null }, terminal: { driver: null, id: null },
     events: { lastPromptAt: null, lastStopAt: null, compactedAt: null, fastMode: null },
     updatedAt: now, ended: null,
   };

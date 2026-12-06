@@ -2,7 +2,7 @@
 // types /clear for a verified handover and M8 after a stalled resume, only when every 10.4 condition holds. A failed
 // or unreadable driver call is a refusal, logged, with the session falling back to manual. It types only `/clear`, M8
 // and M9 (M9 never, while C3 is open), never text from a file or another session.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
@@ -16,17 +16,24 @@ const okActivity = new Set(['idle', 'done']);
 const sameFolder = (a, b, platform) => typeof a === 'string' && typeof b === 'string'
   && (platform === 'win32' ? a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase() : a.replace(/\/+$/, '') === b.replace(/\/+$/, ''));
 
-/** The operating system's start time for a pid, or undefined. Linux reads /proc; Windows runs one CIM query. */
+/**
+ * The operating system's start time for a pid: { key, at } or undefined. `key` is the exact value, compared for
+ * equality; `at` is the start as epoch milliseconds. Linux reads /proc (start ticks over USER_HZ, fixed at 100 for
+ * /proc, plus the boot time); Windows runs one CIM query.
+ */
 export function osStartTime(pid, platform = process.platform) {
   if (!Number.isInteger(pid) || pid <= 0) return undefined;
   try {
     if (platform === 'linux') {
       const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-      return `proc:${stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]}`;
+      const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      const btime = Number(/^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))?.[1]);
+      if (!/^\d+$/.test(ticks) || !Number.isFinite(btime)) return undefined;
+      return { key: `proc:${ticks}`, at: (btime + Number(ticks) / 100) * 1000 };
     }
     if (platform === 'win32') {
       const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate.ToUniversalTime().ToString('o')`], { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      return out ? `cim:${out}` : undefined;
+      return out && Number.isFinite(Date.parse(out)) ? { key: `cim:${out}`, at: Date.parse(out) } : undefined;
     }
   } catch { /* gone or unreadable */ }
   return undefined;
@@ -41,9 +48,11 @@ function readRecord(folder, sessionId) {
 /**
  * 10.4 items 1 and 2: the session's own terminal id and pid, the recorded start time unchanged, and the driver
  * reporting that terminal live with exactly that process in the foreground, in the project folder.
- * Returns { ok, reason?, driver?, id?, inspect? }. Records the start time the first time it sees the process.
+ * Returns { ok, reason?, driver?, id?, inspect? }. The start time is kept in `starts/<id>.json`, written only by the
+ * watcher (under watcher.lock), never in the session record that the hooks rewrite. A first sight is accepted only if
+ * the process started no later than when a hook first saw its pid, so a reused pid is refused (GML-S11 m3).
  */
-function verifyDriver(folder, record, { drivers, startTimeOf, platform }) {
+function verifyDriver(folder, record, { drivers, startTimeOf, platform, dryRun = false }) {
   const pid = record.process?.claudePid, term = record.terminal;
   if (!Number.isInteger(pid) || pid <= 0 || typeof term?.id !== 'string' || typeof term.driver !== 'string') return { ok: false, reason: 'no terminal id or pid from the session' };
   // The record is re-checked here, as at ingest: a tampered id or driver name is a refusal, never a crash (GML-S11 m9).
@@ -51,11 +60,20 @@ function verifyDriver(folder, record, { drivers, startTimeOf, platform }) {
   const driver = Object.hasOwn(drivers, term.driver) ? drivers[term.driver] : undefined;
   if (!driver || driver.name === 'manual' || typeof driver.inspect !== 'function') return { ok: false, reason: 'no driver for this terminal' };
   const started = startTimeOf(pid, platform);
-  if (!started) return { ok: false, reason: 'process start time unreadable' };
-  if (!record.process.claudeStartedAt) {
-    record.process.claudeStartedAt = started;
-    writeJsonAtomic(join(folder, 'sessions'), `${record.sessionId}.json`, record);
-  } else if (record.process.claudeStartedAt !== started) return { ok: false, reason: 'a different process now has this pid' };
+  if (typeof started?.key !== 'string' || !Number.isFinite(started.at)) return { ok: false, reason: 'process start time unreadable' };
+  const startsDir = join(folder, 'starts');
+  const known = readJsonPrivate(join(startsDir, `${record.sessionId}.json`));
+  if (known?.schema === 1 && known.pid === pid) {
+    if (known.key !== started.key) return { ok: false, reason: 'a different process now has this pid' };
+  } else {
+    const seen = Date.parse(record.process.claudePidSeenAt ?? '');
+    if (!Number.isFinite(seen)) return { ok: false, reason: 'process start time not provable' };
+    if (started.at > seen + 2000) return { ok: false, reason: 'a different process now has this pid' };
+    if (!dryRun) {
+      mkdirSync(startsDir, { recursive: true, mode: 0o700 });
+      writeJsonAtomic(startsDir, `${record.sessionId}.json`, { schema: 1, pid, key: started.key, startedAt: new Date(started.at).toISOString() });
+    }
+  }
   const inspect = driver.inspect(term.id);
   if (!inspect) return { ok: false, reason: 'driver refused or unreadable' };
   if (!inspect.live) return { ok: false, reason: 'terminal not live' };
@@ -89,7 +107,7 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
     const base = { level: user.level, tool: 'claude-code', headless: false, projectMode: project.mode, autoAllowed: user.autoProjects.includes(record.projectRoot), platform, f1Fixed };
     const needsTyping = guard.state === 'CLEAR_PENDING' || guard.state === 'RESUMED';
     const target = guard.state === 'RESUMED' ? readRecord(folder, guard.newSessionId) : record;
-    const check = needsTyping && target ? verifyDriver(folder, target, { drivers, startTimeOf, platform }) : { ok: false };
+    const check = needsTyping && target ? verifyDriver(folder, target, { drivers, startTimeOf, platform, dryRun }) : { ok: false };
     const mode = effectiveMode({ ...base, driverVerified: check.ok });
     const ctx = { mode, tokens: null };
     if (dryRun) {
@@ -119,6 +137,13 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
     log.push({ sessionId: guard.sessionId, decision: typed ? 'typed /clear' : 'refused /clear', ...(typed ? {} : { reason: 'driver refused; falling back to manual' }) });
   }
   return log;
+}
+
+/** One pass under `watcher.lock` (`watch --once`). Returns undefined if another watcher holds the lock. */
+export function watchOnceLocked(options) {
+  const release = acquireLock(options.folder, 'watcher.lock');
+  if (!release) return undefined;
+  try { return watchOnce(options); } finally { release(); }
 }
 
 /** Runs the watcher under `watcher.lock`. Returns undefined if another watcher holds it (that one keeps running). */

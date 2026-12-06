@@ -6,12 +6,12 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
 import { tempState } from './helpers.mjs';
-import { writeJsonAtomic } from '../core/atomic.mjs';
+import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { newRecord } from '../core/record.mjs';
 import { newGuard } from '../core/guard.mjs';
 import { acquireLock, readGuard, requestLive } from '../core/guard-store.mjs';
 import { guardNote } from '../core/format.mjs';
-import { startWatcher, watchOnce } from '../watcher/watch.mjs';
+import { startWatcher, watchOnce, watchOnceLocked } from '../watcher/watch.mjs';
 import { hcKeys, manualDriver, normaliseInspect, promptLineEmpty } from '../watcher/drivers.mjs';
 import { doctorText, findSession, guardCommand, nowCommand, statusText } from '../watcher/commands.mjs';
 
@@ -28,7 +28,7 @@ function world(t, { level = 'auto', allow = true, guard = {}, record = {} } = {}
   mkdirSync(join(dir, 'sessions'), { recursive: true, mode: 0o700 });
   mkdirSync(join(dir, 'guard'), { recursive: true, mode: 0o700 });
   const r = { ...newRecord({ sessionId: A, projectRoot: root, now: new Date(now).toISOString() }), ...record };
-  r.process = { claudePid: 4242, claudeStartedAt: null, ...(record.process ?? {}) };
+  r.process = { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString(), ...(record.process ?? {}) };
   r.terminal = record.terminal ?? { driver: 'fake', id: 't1' };
   writeJsonAtomic(join(dir, 'sessions'), `${A}.json`, r);
   writeJsonAtomic(join(dir, 'guard'), `${A}.json`, { ...newGuard(A), state: 'CLEAR_PENDING', handoverId: hid, requestedAt: now - 120000, verifiedAt: now - 60000, blocks: 1, ...guard });
@@ -40,7 +40,7 @@ function world(t, { level = 'auto', allow = true, guard = {}, record = {} } = {}
     inputEmpty: () => screen.empty,
     typeLine: (id, text) => { typed.push([id, text]); return screen.type; },
   };
-  const run = (extra = {}) => watchOnce({ folder: dir, drivers: { fake, manual: manualDriver }, now, platform: 'linux', startTimeOf: () => 'st1', ...extra });
+  const run = (extra = {}) => watchOnce({ folder: dir, drivers: { fake, manual: manualDriver }, now, platform: 'linux', startTimeOf: () => ({ key: 'st1', at: now - 120000 }), ...extra });
   return { dir, env, root, typed, screen, run };
 }
 
@@ -78,7 +78,9 @@ test('each 10.4 refusal types nothing and names its reason', (t) => {
 test('refusals from the session and settings: no ids, changed start time, usage limit, pause, stale verification', (t) => {
   const noId = world(t, { record: { terminal: { driver: null, id: null } } });
   assert.equal(noId.run()[0].decision, 'manual'); assert.equal(noId.typed.length, 0);
-  const restarted = world(t, { record: { process: { claudePid: 4242, claudeStartedAt: 'st0' } } });
+  const restarted = world(t);
+  mkdirSync(join(restarted.dir, 'starts'), { mode: 0o700 });
+  writeJsonAtomic(join(restarted.dir, 'starts'), `${A}.json`, { schema: 1, pid: 4242, key: 'st0', startedAt: new Date(now - 300000).toISOString() });
   assert.equal(restarted.run()[0].reason, 'a different process now has this pid');
   const limit = world(t, { record: { planLimits: { sevenDayPct: 100 } } });
   assert.equal(limit.run()[0].reason, 'usage limit reached');
@@ -120,9 +122,44 @@ test('a dry run types nothing and changes nothing', (t) => {
   assert.equal(readGuard(w.dir, A).state, 'CLEAR_PENDING');
 });
 
+test('GML-S11 m3: the start time is proven at first sight, kept outside the record, and a reused pid is refused', (t) => {
+  // A process that started after a hook first saw the pid is not the session's Claude Code: refused, nothing recorded.
+  const reused = world(t);
+  assert.equal(reused.run({ startTimeOf: () => ({ key: 'st9', at: now - 30000 }) })[0].reason, 'a different process now has this pid');
+  assert.equal(existsSync(join(reused.dir, 'starts', `${A}.json`)), false);
+  assert.equal(reused.typed.length, 0);
+  // A record with no time for when the pid was seen cannot prove the process: refused.
+  const unprovable = world(t, { record: { process: { claudePid: 4242, claudePidSeenAt: null } } });
+  assert.equal(unprovable.run()[0].reason, 'process start time not provable');
+  // A provable first sight is recorded in starts/, by the watcher only; the record keeps no start time.
+  const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 60000, newSessionId: A, clearSentAt: now - 70000 } });
+  w.run();
+  assert.equal(readJsonPrivate(join(w.dir, 'starts', `${A}.json`)).key, 'st1');
+  assert.equal(readJsonPrivate(join(w.dir, 'sessions', `${A}.json`)).process.claudeStartedAt, null);
+  // A hook rewriting the record does not lose it; a later pass with another key is refused.
+  const record = readJsonPrivate(join(w.dir, 'sessions', `${A}.json`));
+  writeJsonAtomic(join(w.dir, 'sessions'), `${A}.json`, { ...record, updatedAt: new Date(now + 1000).toISOString() });
+  writeJsonAtomic(join(w.dir, 'guard'), `${A}.json`, { ...newGuard(A), state: 'CLEAR_PENDING', handoverId: hid, requestedAt: now - 120000, verifiedAt: now - 60000, blocks: 1 });
+  assert.equal(w.run({ startTimeOf: () => ({ key: 'st2', at: now - 120000 }) })[0].reason, 'a different process now has this pid');
+  // A dry run records nothing.
+  const dry = world(t);
+  dry.run({ dryRun: true });
+  assert.equal(existsSync(join(dry.dir, 'starts')), false);
+});
+
+test('GML-S11 m3: watch --once does nothing while another watcher holds the lock', (t) => {
+  const w = world(t);
+  const release = acquireLock(w.dir, 'watcher.lock');
+  t.after(() => release?.());
+  assert.equal(watchOnceLocked({ folder: w.dir, drivers: {}, now, platform: 'linux', startTimeOf: () => ({ key: 'st1', at: now - 120000 }) }), undefined);
+  assert.equal(w.typed.length, 0);
+  release(); 
+  assert.ok(Array.isArray(watchOnceLocked({ folder: w.dir, drivers: {}, now, platform: 'linux', startTimeOf: () => ({ key: 'st1', at: now - 120000 }) })));
+});
+
 test('M8 is typed once into the new session after a 3-minute stall', (t) => {
   const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
-  const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null }, terminal: { driver: 'fake', id: 't1' } };
+  const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't1' } };
   writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, r);
   assert.deepEqual(w.run(), [{ sessionId: A, decision: 'typed M8' }]);
   assert.deepEqual(w.typed, [['t1', 'Continue from the handover.']]);
@@ -198,7 +235,8 @@ test('doctor reports in plain words, and the status line shows the manual instru
 test('the Linux start time comes from /proc and stays the same for one process', { skip: process.platform !== 'linux' }, async () => {
   const { osStartTime } = await import('../watcher/watch.mjs');
   const first = osStartTime(process.pid, 'linux');
-  assert.match(first, /^proc:\d+$/);
-  assert.equal(osStartTime(process.pid, 'linux'), first);
+  assert.match(first.key, /^proc:\d+$/);
+  assert.deepEqual(osStartTime(process.pid, 'linux'), first);
+  assert.ok(first.at <= Date.now() && first.at > Date.now() - 24 * 3600000, 'a real time: this process started within the last day');
   assert.equal(osStartTime(2 ** 30, 'linux'), undefined);
 });

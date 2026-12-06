@@ -59,7 +59,7 @@ export function sim(t, { level = 'auto', allow = true, pid = '4242', terminal = 
     request(sessionId, s) { writeRequest(dir, sessionId, at(s)); },
     writeHandover(id, text = handoverText(id), rel = 'HANDOVER.md') { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text); },
     /** One watcher pass at second `s` with the scripted driver. */
-    watch(s, extra = {}) { return watchOnce({ folder: dir, drivers: { hc: fake, manual: manualDriver }, now: at(s), platform: 'linux', startTimeOf: () => 'st1', ...extra }); },
+    watch(s, extra = {}) { return watchOnce({ folder: dir, drivers: { hc: fake, manual: manualDriver }, now: at(s), platform: 'linux', startTimeOf: () => ({ key: 'st1', at: base - 1000 }), ...extra }); },
     guard: (sessionId) => readGuard(dir, sessionId),
     tile: (sessionId, s) => sessionsView({ env, now: at(s) }).sessions.find((x) => x.id === sessionId),
     copyExists: (id) => existsSync(join(dir, 'copies', `${id}.md`)) && existsSync(join(dir, 'copies', `${id}.sha256`)),
