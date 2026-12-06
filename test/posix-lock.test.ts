@@ -76,8 +76,11 @@ test('L04 the lock survives lstat checks and a failed second attempt in the hold
 
 test('L05 a killed holder leaves nothing that blocks the next start', { skip }, async (t) => {
   const directory = sandbox(t);
+  // GML-16: the holder keeps its lock reachable. An unused module-level binding can be collected, and collecting the
+  // lock closes its SQLite handle and drops the lock while the holder still runs (L05 failed 9 of 10 runs in Docker).
   const code = `import { acquirePosixLock } from ${JSON.stringify(platformUrl)};
 const r = acquirePosixLock(${JSON.stringify(directory)}, ${JSON.stringify(name)});
+globalThis.keepLock = r;
 process.stdout.write(typeof r === 'object' ? 'held\\n' : r + '\\n'); setInterval(() => {}, 1000);`;
   const holder = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(() => { holder.kill('SIGKILL'); });
