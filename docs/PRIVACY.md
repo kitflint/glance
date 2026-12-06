@@ -8,6 +8,17 @@ The visual board uses an authenticated loopback host. Keep the one-use launch li
 
 The local board has no ads, analytics, trackers, remote assets or KitFlint-hosted assistant calls. Following an external link is an explicit browser action.
 
+## SmartZone (session meter)
+
+SmartZone is a preview for private use and is not part of the v0.2.0 release. See the [SmartZone guide](SMARTZONE.md).
+
+- **What a session record holds:** token counts and lines, the cache expiry time, the model, the tool version, the plan usage-limit readings the tool reports, the session id, the project name and folder, the path to Claude Code's session log, the Claude Code process id, which terminal it runs in, times and the guard state. It never holds prompt, reply, tool or summary text. The Codex reader keeps only token counts, the window, the model and the folder.
+- **Where it is kept:** in a private state folder, `%LOCALAPPDATA%\KitFlint\SmartZone` on Windows and `~/.local/state/kitflint-smartzone` on Linux. Every reader checks that the folder is private first and refuses to read one that is not. Handover copies and the backup of your Claude Code settings are kept there too.
+- **Nothing leaves the computer:** the SmartZone core makes no network call and starts no process. The Sessions strip reads the state folder through Glance's existing private loopback connection.
+- **Glance's one write:** a handover request file for a live session. Session data never enters a board, an export, a backup or a public report, and the strip's data carries no folder path.
+- **Notices are optional and off by default.** They turn on only with `"notices": true` in your personal settings, and the browser asks permission only when you click **Turn on desktop notices**.
+- **Typing into terminals:** only at Auto level, only for projects you allowed, and only `/clear` and a fixed resume line, when every check holds.
+
 ## Assistant and GitHub access
 
 An MCP client receives saved fields as entered. They may contain private paths, notes, SQL, identifiers or secrets. A connected assistant may transmit those fields to its own provider under that client's settings. Grant read or write access explicitly in the client and choose a board you are willing to disclose. A separate public report gives you a narrower sharing option. See [Local MCP tools](MCP.md).

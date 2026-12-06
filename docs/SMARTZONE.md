@@ -1,0 +1,182 @@
+# SmartZone guide (preview, private use)
+
+SmartZone is the session meter inside Glance. It shows how large each Claude Code session has grown, whether its prompt
+cache is still warm, and what the next message is likely to cost. When you allow it, it also helps you hand a long
+session over to a fresh one.
+
+- **Status:** SmartZone is not part of the v0.2.0 release. It is a preview for private use, and its acceptance is still
+  open.
+- **What it never does:** it never sends a message to keep a cache warm. It never makes a network call. It never
+  reads or stores what you or the model wrote.
+
+## Install and uninstall
+
+All commands run from the Glance folder with Node.
+
+```sh
+node smartzone/bin/smartzone.mjs install --dry-run     # show the exact settings change first
+node smartzone/bin/smartzone.mjs install               # Read level: adds the status line only
+node smartzone/bin/smartzone.mjs install --level handover
+node smartzone/bin/smartzone.mjs doctor                # checks the set-up and names anything it cannot use
+node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up settings back, byte for byte
+```
+
+- **What install writes:**
+  - It writes the absolute path to Node into each command.
+  - It keeps a byte-exact copy of your old Claude Code settings in the state folder.
+  - An existing status-line command of yours is kept and shown beside SmartZone's.
+- **Uninstall:** it refuses if the settings changed after install, so it never overwrites your later edits.
+
+## Levels and modes
+
+| Level | What is installed | What it may do |
+| --- | --- | --- |
+| **Read** (default) | The status line | Show the meter, the cache line and costs. Nothing is ever blocked, held or added to a session. |
+| **Handover** | Read, plus Claude Code hooks | Ask for a handover, check it, and resume after a `/clear` that **you** type. |
+| **Auto** | Handover, plus the watcher | The watcher may type `/clear` and a fixed resume line, for projects you allowed. |
+
+- **Ask mode.** For each session the guard is `ask` unless you allowed `auto` for that project and a terminal driver
+  is verified for that session.
+  - In `ask`, nothing blocks on its own. The status line and the strip say **Hand over**, and you run `smartzone now <session>`.
+    While a large session is Cooling, the strip also offers **Save cheap handover now**.
+- **Off.** The guard is always off for Read level, for Codex and for headless runs (`claude -p`).
+- **Project files.** A project can lower SmartZone's behaviour with `.kitflint/smartzone.json`. It can turn the guard
+  off or set a stricter line, but a cloned repository can never turn the guard on, raise a line or choose `auto`.
+
+## State words
+
+The meter always shows a word, never colour alone. T is the tokens the next request sends.
+
+| Word | When |
+| --- | --- |
+| Efficient | T is below two thirds of the handover line |
+| Getting expensive | T is from two thirds of the handover line up to the line |
+| Hand over | T has reached the handover line |
+| Overdue | T has reached the overdue line |
+| No reading yet | No reading, an unknown format, a reading from before the last turn, or just after a compaction or `/clear` |
+
+- **Where the lines come from:**
+  - If you set no line, the handover line is 60% of the session's effective limit, labelled **Rule of thumb**.
+  - A line you set in `user.json` is also labelled **Rule of thumb**.
+  - Every line is capped below the point where Claude Code compacts by itself, and the screen says when a line was
+    capped and by what.
+- **Fill:** the bar is measured against that compaction point, not against the whole model window.
+
+## The cache line and costs
+
+The status line reads like this:
+
+```
+my-project  118K ▰▰▱▱▱ Efficient · Warm: 50 min left · next 1×
+```
+
+- **The cache line, Claude Code:**
+  - **Warm: N min left** while more than 10 minutes remain;
+  - **Cooling: N min left** for the last 10 minutes;
+  - **Cold** after expiry.
+  - The countdown is exact, because Claude Code reports when its cache expires.
+  - A model switch, a compaction, adding or removing an MCP server, a Claude Code upgrade or switching fast mode also
+    resets the cache, and SmartZone shows Cold with the reason when it sees one.
+- **The cache line, Codex:** **Likely warm**, **May be cold** or **Likely cold**. Codex does not report an expiry time,
+  so there is no minute clock.
+- **Costs:**
+  - Every cost is in "times a normal message", where a normal message is the next message while the cache is warm.
+  - When a large session goes cold, its next message pays for **re-caching** the whole context. That can be up to
+    tens of times a normal message.
+  - Costs are estimates and say "about" or "up to". Dollars appear only as an API-equivalent figure, and only if you
+    turn on `showDollars`.
+- **Leaving soon:** while a large session (100K tokens or more by default, a **Rule of thumb** you can change) is Cooling, the status line, meter and strip
+  offer to save a handover now, with both costs side by side.
+
+## The handover file
+
+A handover is a file a fresh session can continue from, without the old conversation. By default it is `HANDOVER.md`
+in the project root.
+
+- **When it is accepted:** the guard accepts the file only when all of these hold:
+  - it changed after the request;
+  - it is at least 400 bytes;
+  - its first line is `handover-id: <id>`;
+  - it has every required heading.
+- **Template, with the default headings:**
+
+  ```markdown
+  handover-id: <the id SmartZone gives in its request>
+
+  ## Current state
+  ## Next steps
+  ## Uncommitted changes
+  ## Commands
+  ## Open questions
+  ```
+
+- **Changing the requirements:** a project can change the path, the headings and the minimum size in
+  `.kitflint/smartzone.json`.
+  - A project path must stay inside the project.
+  - It must either not exist yet or already start with `handover-id:`, so a repository cannot point the request at a
+    source file.
+- **The copy:** when the handover passes, a copy and its SHA-256 are kept in the state folder before anything else
+  happens.
+- **Requests:** if the file fails one check, SmartZone names that one check and asks once more. If it fails again, it
+  asks you.
+
+## Pause, resume, skip and now
+
+```sh
+node smartzone/bin/smartzone.mjs status            # the guard state of each session
+node smartzone/bin/smartzone.mjs now <session>     # ask for a handover at the end of the current turn (lasts 30 minutes)
+node smartzone/bin/smartzone.mjs pause <session>   # stop the guard for this session until you resume it
+node smartzone/bin/smartzone.mjs resume <session>  # resume after a pause, or start again after a failed handover
+node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover request; the guard stays on
+```
+
+- **Dry run:** every command takes `--dry-run`, which shows what would change and changes nothing.
+- **Usage limit:** when your usage limit is reached, the guard pauses by itself and types nothing. The strip says the
+  guard is paused.
+
+## Recovery
+
+- **Before the handover is checked:** if you clear a session with `/clear` at that point, the new session is told
+  where the last handover file is, and how to reopen the old conversation:
+
+  ```sh
+  claude --resume <old session id>
+  ```
+
+  It is asked to check with you before continuing.
+- **After a verified handover:** type `/clear`, and the new session is told to read the handover and continue from its
+  next steps. The two sessions are linked only if all three of these hold: the same Claude Code process, the same
+  project, and the new session within 120 seconds. Otherwise the status line says where the handover was saved.
+- **Crashes:** if Claude Code crashes or the computer restarts before the handover is verified, the guard asks again.
+  After it is verified, the saved copy waits for you.
+- **When something cannot be confirmed:** if the watcher cannot confirm something, it types nothing, and the status
+  line says "type /clear".
+- **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is
+  held once with its re-caching cost. Pressing Enter again sends it.
+
+## Codex
+
+- **Reader only:** SmartZone reads Codex rollout files read-only, from the end. It keeps only token counts, the window,
+  the model and the folder.
+- **No guard:** Codex sessions get no guard.
+- **Where it looks:** set `CODEX_HOME` if Codex keeps its files elsewhere.
+
+## Linux
+
+- **State folder:** `$XDG_STATE_HOME/kitflint-smartzone`, or `~/.local/state/kitflint-smartzone`. It must be a real
+  folder you own, mode 0700, with files 0600. Anything else is refused with "State folder is not private".
+- **Typing `/clear` automatically:** that needs the watcher and tmux. Start Claude Code inside tmux. Without a driver,
+  SmartZone saves the handover and you type `/clear`.
+
+## What has been tested
+
+- **Claude Code 2.1.334:** the numbers were checked against `/context` on Windows 11.
+- **Node:** 24.22.1 only.
+- **Systems:** Windows 11, a Debian 12 container, and GitHub Actions runners (windows-2025, ubuntu-24.04 and
+  ubuntu-26.04).
+- **Codex:** the reader was tested on recorded, cleaned rollout samples. The Codex version they came from is not
+  recorded yet.
+- **tmux:** the driver was tested against a scripted stand-in, not a real tmux server.
+- **Not tested yet:** a trial on a real working machine.
+
+See [Privacy](PRIVACY.md#smartzone-session-meter) for what SmartZone stores. [Back to README](../README.md)
