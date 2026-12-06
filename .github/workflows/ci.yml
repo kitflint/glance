@@ -43,6 +43,8 @@ jobs:
         run: npm run typecheck
       - name: All test files
         run: npm run test:all
+      - name: SmartZone tests (GML-S10)
+        run: npm run test:smartzone
 
   linux:
     name: Linux (${{ matrix.runner }})
@@ -83,6 +85,8 @@ jobs:
         env:
           KFG_KEYRING_EXPECT: none
           KFG_FOREIGN_PARENT_BOARD: /srv/kfg-foreign/Board
+      - name: SmartZone tests (GML-S10; no keyring needed)
+        run: npm run test:smartzone
       - name: Native keyring, unlocked
         run: >-
           dbus-run-session -- sh -c 'echo ci-only-pass | gnome-keyring-daemon --unlock --components=secrets >/dev/null;
