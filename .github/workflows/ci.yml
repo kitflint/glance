@@ -76,7 +76,10 @@ jobs:
           sudo chown nobody:nogroup /srv/kfg-foreign && sudo chmod 755 /srv/kfg-foreign
           sudo chown "$(id -u):$(id -g)" /srv/kfg-foreign/Board && chmod 700 /srv/kfg-foreign/Board
       - name: All test files, no keyring
-        run: env -u DBUS_SESSION_BUS_ADDRESS npm run test:all
+        # GML-16 V05: unsetting DBUS_SESSION_BUS_ADDRESS is not enough on a runner. libdbus then falls back to the
+        # systemd user bus at $XDG_RUNTIME_DIR/bus, or autolaunches one through dbus-x11, and gnome-keyring answers as
+        # locked. An address that cannot be reached, and no DISPLAY, leave no session bus at all.
+        run: env -u DISPLAY DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/kfg-no-session-bus npm run test:all
         env:
           KFG_KEYRING_EXPECT: none
           KFG_FOREIGN_PARENT_BOARD: /srv/kfg-foreign/Board
