@@ -2,7 +2,7 @@
 // sessions, a folder that is not private or missing, and the only write: a handover request for a live session.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tempState } from './helpers.mjs';
@@ -141,6 +141,20 @@ test('GML-U10: this board\'s live sessions come first, marked, with no folder pa
   assert.deepEqual(v.sessions.map((x) => [x.id, x.thisBoard]), [[ids[1], true], [ids[0], false]]);
   assert.equal(JSON.stringify(v).includes(mine), false);
   assert.deepEqual(sessionsView({ env: s.env, now }).sessions.map((x) => x.thisBoard), [false, false]);
+});
+
+test('GML-U10: a board folder typed through a link or short name still matches its sessions (real path)', (t) => {
+  const s = setup(t);
+  const mine = join(s.root, 'mine');
+  mkdirSync(mine);
+  const link = join(s.root, 'link-to-mine');
+  symlinkSync(mine, link, process.platform === 'win32' ? 'junction' : 'dir');
+  reading(s, ids[0], 350000, 50);
+  reading(s, ids[1], 60000, 50, mine);
+  const v = sessionsView({ env: s.env, now, boardFolders: [link] });
+  assert.deepEqual(v.sessions.map((x) => [x.id, x.thisBoard]), [[ids[1], true], [ids[0], false]]);
+  assert.equal(JSON.stringify(v).includes(link), false);
+  assert.equal(sessionsView({ env: s.env, now, boardFolders: [join(s.root, 'missing')] }).sessions.some((x) => x.thisBoard), false);
 });
 
 test('requestHandover writes only the request file, for an existing, live session where the guard can ask', (t) => {

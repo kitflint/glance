@@ -1,7 +1,7 @@
 // The Sessions strip's data (GML-S04, contract section 12). It only reads, and creates nothing: no folder, no file.
 // Tiles carry folder names, model names and counts, never a path, prompt or reply. The only write in this module is
 // requestHandover, which writes requests/<id>.json through the core, for an existing, live record.
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJsonPrivate } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
@@ -116,13 +116,16 @@ export function sessionsView({ env = process.env, now = Date.now(), boardFolders
   if (!r.folder || !existsSync(join(r.folder, 'sessions'))) return { ok: true, sessions: [] };
   const user = readUserSettings(r.folder);
   const profiles = loadProfiles(r.folder);
+  // Session roots are stored as real paths (ingest), so a board folder typed as an 8.3 short name, through a junction
+  // or in another case is resolved the same way before comparing; a folder that cannot be resolved is kept as typed.
+  const folders = (Array.isArray(boardFolders) ? boardFolders : []).map((f) => { try { return realpathSync.native(f); } catch { return f; } });
   const tiles = [];
   for (const name of readdirSync(join(r.folder, 'sessions'))) {
     const id = name.endsWith('.json') ? name.slice(0, -5) : '';
     if (!validSessionId(id)) continue;
     const record = readJsonPrivate(join(r.folder, 'sessions', name));
     if (record?.schema !== 1 || lifeOf(record, now).hidden) continue;
-    tiles.push({ ...tileOf(record, { now, user, profiles, folder: r.folder }), thisBoard: inFolders(record.projectRoot, boardFolders) });
+    tiles.push({ ...tileOf(record, { now, user, profiles, folder: r.folder }), thisBoard: inFolders(record.projectRoot, folders) });
   }
   const late = (t) => (t.ended ? 2 : t.quiet ? 1 : 0);
   tiles.sort((a, b) => late(a) - late(b) || Number(b.thisBoard) - Number(a.thisBoard) || a.rank - b.rank || a.project.localeCompare(b.project));

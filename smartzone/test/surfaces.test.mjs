@@ -44,7 +44,9 @@ test('when the cache is cold the next message says up to about N×, never a cach
 test('an existing status-line command is kept and shown beside ours', (t) => {
   const { dir, env } = tempState(t);
   mkdirSync(join(dir, 'backups'), { mode: 0o700 });
-  const command = `"${process.execPath}" -e "process.stdin.resume();process.stdin.on('end',()=>console.log('THEIRS'))"`;
+  // A shell built-in that reads all of its input, not a new Node process: starting Node can take about 2 s on a cold
+  // Windows runner, which is the status line's own limit for the other command, and the test would race it.
+  const command = process.platform === 'win32' ? 'more >NUL & echo THEIRS' : 'cat >/dev/null; echo THEIRS';
   writeFileSync(join(dir, 'backups', 'settings-2026-12-04T01-00-00Z.json'), JSON.stringify({ statusLine: { type: 'command', command } }), { mode: 0o600 });
   const r = run(env, input(dir));
   assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}THEIRS$/);
