@@ -89,7 +89,7 @@ function snapshot(count: number): V2 {
       milestoneId: index < 2 ? milestoneId : null, workstreamId: index < 2 ? workstreamId : null,
       prerequisites: index === 1 ? [taskIds[0]] : [],
       criteria: index < 3 ? [{ id: 'c_' + randomUUID(), requirement: privateMarker + 'CRITERION', evidenceIds: [evidenceId] }] : [],
-      blockers: [], evidenceIds: index < 3 ? [evidenceId] : [],
+      blockers: index === 1 ? [privateMarker + 'BLOCKER'] : [], evidenceIds: index < 3 ? [evidenceId] : [],
     })),
     evidence: [{ id: evidenceId, title: privateMarker + 'EVIDENCE', scope: 'unit', outcome: 'passed',
       location: 'D:\\' + privateMarker + 'LOCATION.txt', recordedAt: timestamp, supersedesId: null }],
@@ -119,6 +119,8 @@ check('P01 default report excludes private data, keeps ordinals and matches hash
     ...saved.snapshot.evidence.map(({ id }) => id)];
   for (const value of privateValues) for (const artifact of artifacts(pack)) assert(!artifact.includes(value));
   assert.equal(pack.version, saved.version);
+  // R078 review: the fixture now carries blocker text, so the no-leak check above covers it; only its count is public.
+  assert.equal(pack.report.tasks.find((task) => task.blockerCount === 1)?.blockerCount, 1);
   assert.deepEqual(Object.keys(pack).sort(), ['html', 'markdown', 'publicJson', 'report', 'sha256', 'version']);
   assert.equal(pack.report.project.label, 'Project readiness');
   assert.equal(pack.report.project.stage, 'Release');

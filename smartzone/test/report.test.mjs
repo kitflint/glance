@@ -89,3 +89,18 @@ test('unknown models are counted but not costed; old logs and empty weeks', asyn
   assert.match(reportText(empty), /No session logs in that time\./);
   assert.equal(claudeLogsFolder({ CLAUDE_CONFIG_DIR: root }), join(root, 'projects'));
 });
+
+test('R078 review: a zero-usage or synthetic line is not a request, so it can neither make NaN nor hide a cold restart', async (t) => {
+  const root = logs(t);
+  session(root, 'z', [
+    reply('m1', 200, { write: 150000 }),
+    reply('z1', 120, { input: 0 }),                        // all-zero usage after an interrupt, real model
+    reply('s1', 119, { input: 0, model: '<synthetic>' }),  // an API-error line
+    reply('m2', 118.9, { read: 9998, write: 190000 }),     // the real retry: cold after the 82-minute gap
+  ]);
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  assert.equal(r.total.requests, 2);
+  assert.equal(r.total.cold, 1);
+  assert.ok(Number.isFinite(r.total.coldExtra) && r.total.coldExtra > 0, String(r.total.coldExtra));
+  assert.doesNotMatch(reportText(r), /NaN|no profile/);
+});

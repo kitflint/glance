@@ -57,6 +57,7 @@ export function guardCommand(folder, kind, sessionText, { now = Date.now(), dryR
   const r = applyEvent(folder, found.sessionId, { type: kind, at: now }, { mode });
   if (!r.ok) return { ok: false, message: 'That session is busy; try again in a moment.' };
   // The claim and request side effects are done by applyEvent itself (GML-S18).
+  if (r.guard.state === before) return { ok: false, message: `${found.sessionId.slice(0, 8)}: nothing to do; it stays ${before}.` };
   return { ok: true, message: `${found.sessionId.slice(0, 8)}: ${before} -> ${r.guard.state}` };
 }
 

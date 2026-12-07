@@ -47,7 +47,14 @@ export function acquireLock(dir, name, { pid = process.pid, startedAt = null, is
       || reusedPid(owner, startKeyOf)
     : age > 2000;
   if (!stale) return undefined;
-  try { renameSync(path, join(dir, `.${name}.stale.${randomBytes(6).toString('hex')}`)); } catch { return undefined; }
+  const moved = join(dir, `.${name}.stale.${randomBytes(6).toString('hex')}`);
+  try { renameSync(path, moved); } catch { return undefined; }
+  // Another process may have taken the stale lock between our read and our rename, so what we moved may be its fresh
+  // lock. Then it goes back and we back off, so two processes never both hold it (R078 review).
+  if ((readJsonPrivate(moved, 1024)?.token ?? null) !== (owner?.token ?? null)) {
+    try { renameSync(moved, path); } catch { /* it keeps no file; the age rule clears it later */ }
+    return undefined;
+  }
   try { return create(); } catch { return undefined; }
 }
 
@@ -60,7 +67,8 @@ function reusedPid(owner, startKeyOf) {
 
 export function readGuard(folder, sessionId) {
   const g = readJsonPrivate(join(sub(folder, 'guard'), `${sessionIdOrThrow(sessionId)}.json`));
-  return g?.schema === 1 ? g : undefined;
+  // A guard file must name its own session, or a copied file would apply events to another session (R078 review).
+  return g?.schema === 1 && g.sessionId === sessionId ? g : undefined;
 }
 
 function appendJournal(folder, lines) {

@@ -281,11 +281,18 @@ startFixture('G06/G09 reopening revalidates moved pages and stable renames, remo
     });
     if (url.href === redirect) return jsonReply(mode.name === 'different-id' ? { ...renamed, id: 1235 } : renamed);
     assert.equal(path, '/repos/fixture-org/renamed-fixture/issues');
+    // R078 review: GitHub's own next link for /repos/{owner}/{repo}/issues names /repositories/{id}/issues.
+    if (mode.name === 'github-link') {
+      const page = new URL(url);
+      page.pathname = '/repositories/1234/issues';
+      page.searchParams.set('page', String(Number(url.searchParams.get('page')) + 1));
+      return jsonReply([], 200, { link: '<' + page.href + '>; rel="next"' });
+    }
     return jsonReply([], 200, mode.name === 'partial' ? next(url) :
       mode.name === 'hostile-link' ? { link: '<https://different.invalid/issues?page=2>; rel="next"' } : {});
   };
   try {
-    for (const [name, code] of [['renamed', null], ['partial', null], ['removed', 'INSTALLATION_REQUIRED'],
+    for (const [name, code] of [['renamed', null], ['partial', null], ['github-link', null], ['removed', 'INSTALLATION_REQUIRED'],
       ['transfer', 'REPOSITORY_UNAVAILABLE'], ['different-id', 'DESTINATION_MISMATCH'], ['hostile-redirect', 'DESTINATION_MISMATCH'],
       ['hostile-link', 'RESPONSE_INVALID'], ['page-cap', 'OPERATION_LIMIT']] as const) {
       mode.name = name;

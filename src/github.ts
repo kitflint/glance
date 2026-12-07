@@ -502,7 +502,12 @@ function nextPage(header: Reply['headers']['link'], url: URL): number | null {
     if (next !== null) refuse('RESPONSE_INVALID');
     let target: URL;
     try { target = new URL(match[1]); } catch { return refuse('RESPONSE_INVALID'); }
-    if (target.origin !== api || target.pathname !== url.pathname || target.username || target.password || target.hash) refuse('RESPONSE_INVALID');
+    // GitHub names a repository's next page by id (/repositories/<id>/issues for /repos/<owner>/<name>/issues). Only
+    // the page number is taken from the link; the next request is built from the original URL (R078 review).
+    const byId = /^\/repos\/[^/]+\/[^/]+(\/.+)$/.exec(url.pathname);
+    const samePath = target.pathname === url.pathname
+      || (byId !== null && new RegExp('^/repositories/[1-9][0-9]{0,15}' + byId[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').test(target.pathname));
+    if (target.origin !== api || !samePath || target.username || target.password || target.hash) refuse('RESPONSE_INVALID');
     const page = target.searchParams.get('page');
     const oldPage = Number(url.searchParams.get('page'));
     if (!page || !/^[1-9][0-9]{0,3}$/.test(page) || Number(page) !== oldPage + 1 || Number(page) > 1000) refuse('RESPONSE_INVALID');

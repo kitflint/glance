@@ -191,3 +191,24 @@ test('7.1 path rules: no absolute path, no "..", nothing outside the project, no
   writeFileSync(join(root, 'short.md'), 'handover');
   assert.equal(projectPathAllowed(join(root, 'short.md')), false);
 });
+
+test('R078 review: two processes taking the same stale lock cannot both hold it', (t) => {
+  const { dir } = tempState(t);
+  const path = join(dir, 'g.lock');
+  writeFileSync(path, JSON.stringify({ pid: 999999, startedAt: null, token: 'old' }), { mode: 0o600 });
+  // While this process decides the owner is gone, another one takes the stale lock first and writes a fresh one.
+  const isGone = () => {
+    rmSync(path);
+    writeFileSync(path, JSON.stringify({ pid: 1, startedAt: null, token: 'p1' }), { mode: 0o600 });
+    return true;
+  };
+  assert.equal(acquireLock(dir, 'g.lock', { isGone }), undefined, 'the second taker backs off');
+  assert.equal(JSON.parse(readFileSync(path, 'utf8')).token, 'p1', 'the first taker still holds its lock');
+});
+
+test('R078 review: a guard file that names another session is not read as that session', (t) => {
+  const { dir } = tempState(t);
+  mkdirSync(join(dir, 'guard'), { recursive: true, mode: 0o700 });
+  writeJsonAtomic(join(dir, 'guard'), `${sid}.json`, { ...newGuard(sid2), state: 'CLEAR_PENDING' });
+  assert.equal(readGuard(dir, sid), undefined);
+});

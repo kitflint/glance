@@ -282,3 +282,27 @@ test('the Linux start time comes from /proc and stays the same for one process',
   assert.ok(first.at <= Date.now() && first.at > Date.now() - 24 * 3600000, 'a real time: this process started within the last day');
   assert.equal(osStartTime(2 ** 30, 'linux'), undefined);
 });
+
+test('R078 review: pausing the new session after a clear stops the resume line M8 too', (t) => {
+  const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
+  const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't1' } };
+  writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, r);
+  // The person pauses by project name, which finds the live new session B, not the ended old one.
+  writeJsonAtomic(join(w.dir, 'guard'), `${B}.json`, { ...newGuard(B), state: 'PAUSED', pausedFrom: 'ARMED' });
+  assert.deepEqual(w.run(), [{ sessionId: A, decision: 'refused M8', reason: 'paused' }]);
+  assert.equal(w.typed.length, 0, 'nothing typed');
+});
+
+test('R078 review: a guard command that changes nothing says so and fails', (t) => {
+  const w = world(t, { guard: { state: 'ARMED', handoverId: undefined } });
+  const r = guardCommand(w.dir, 'resume', A, { now });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /nothing to do/i);
+  assert.equal(guardCommand(w.dir, 'pause', A, { now }).ok, true, 'a real change still works');
+});
+
+test('R078 review: a full five-hour usage limit also stops typing', (t) => {
+  const limit = world(t, { record: { planLimits: { fiveHourPct: 100 } } });
+  assert.equal(limit.run()[0].reason, 'usage limit reached');
+  assert.equal(limit.typed.length, 0);
+});

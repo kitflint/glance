@@ -100,3 +100,19 @@ test('rounding: under 1×, whole numbers up to 10, two significant figures from 
   assert.equal(roundRatio(40), '40×');
   assert.equal(roundRatio(123.4), '120×');
 });
+
+test('R078 review: an asked overdue line inside the room is used as asked; a hand-over line equal to the cap is not capped', () => {
+  const r = computeLimits({ modelWindow: 1000000, ...cc, user: { overdueAt: 300000 } });
+  assert.deepEqual(r.lines.overdueAt, { value: 300000, source: 'rule-of-thumb' });
+  const atCap = computeLimits({ modelWindow: 1000000, ...cc, user: { overdueAt: 300000, handoverAt: 270000 } });
+  assert.deepEqual(atCap.lines.handoverAt, { value: 270000, source: 'rule-of-thumb' }, '0.9 x 300000 exactly');
+  const over = computeLimits({ modelWindow: 1000000, ...cc, user: { overdueAt: 300000, handoverAt: 270001 } });
+  assert.deepEqual(over.lines.handoverAt, { value: 270000, source: 'capped', cappedBy: 'overdueAt', asked: 270001 });
+});
+
+test('R078 review: the cold cost reads the part of the context past the re-cached part at the read price', () => {
+  const { coldNext } = nextCosts({ context: 300000, recache: 200000, write: 2, read: 0.1, steps: [] });
+  assert.equal(coldNext, 2 * 200000 + 0.1 * 100000);
+  const shared = nextCosts({ context: 300000, recache: 200000, sharedPrefix: 250000, write: 2, read: 0.1, steps: [] });
+  assert.equal(shared.coldNext, 0.1 * 200000 + 0.1 * 100000, 'a shared prefix longer than the re-cached part costs reads only');
+});

@@ -51,7 +51,7 @@ export function readingFromLine(line) {
  * A line Claude Code writes itself after an API error or an interrupt: model `<synthetic>`, or no tokens at all. It is
  * not a reading, so the search goes on to the reply before it (R078 review; unknown is never zero).
  */
-function synthetic(line) {
+export function synthetic(line) {
   const u = line.message.usage;
   return line.message.model === '<synthetic>'
     || (u.input_tokens === 0 && u.cache_creation_input_tokens === 0 && u.cache_read_input_tokens === 0);

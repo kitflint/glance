@@ -292,3 +292,19 @@ test('section 11 messages: exact text, and only fixed checks, safe paths and val
   assert.equal(M7({ recache: 350000, coldRatio: 40 }), "SmartZone: this session's cache has expired. Sending now re-caches up to about 350K tokens, about 40x a normal message. Press Enter again to send anyway.");
   assert.equal(M7({ recache: 350000, coldRatio: 40, path: 'H.md', freshCheaper: 5 }), "SmartZone: this session's cache has expired. Sending now re-caches up to about 350K tokens, about 40x a normal message. A fresh start from the handover at H.md is about 5x cheaper. Press Enter again to send anyway.");
 });
+
+test('R078 review: row 16 only takes a Stop from the new session; the old one, or one with no id, changes nothing', () => {
+  const resumed = { ...verifiedGuard({ state: 'RESUMED' }), newSessionId: sid2, clearedAt: s(22) };
+  for (const event of [{ type: 'Stop', at: s(60), sessionId: sid, ...idle }, { type: 'Stop', at: s(60), ...idle }]) {
+    const r = transition(structuredClone(resumed), event, auto);
+    assert.equal(r.guard.state, 'RESUMED', JSON.stringify(event));
+    assert.deepEqual(r.actions, []);
+  }
+});
+
+test('R078 review: M8 is never typed once 15 minutes have passed since the clear', () => {
+  const g = verifiedGuard({ state: 'RESUMED', clearedAt: s(30), newSessionId: sid2 });
+  assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 899) }, auto).actions, [{ kind: 'typeM8', sessionId: sid2 }]);
+  assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 900) }, auto).actions.filter((a) => a.kind === 'typeM8'), []);
+  assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 3600) }, auto).actions.filter((a) => a.kind === 'typeM8'), []);
+});

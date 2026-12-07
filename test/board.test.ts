@@ -153,6 +153,11 @@ boardTest('one export packages and hashes one revision and escapes user text and
   assert(bundle.html.includes('&lt;script&gt;unsafe&lt;/script&gt;'));
   assert(!bundle.html.includes('<script>') && !bundle.html.includes('href="javascript:'));
   assert(bundle.html.includes('href="https://example.test/a(b)"'));
+  // R078 review: the private export's policy and referrer rule are pinned whole, so loosening either fails here.
+  assert.equal([...bundle.html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)].map((m) => m[1]).join('|'),
+    "default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'".replace(/'/g, '&#39;'));
+  assert(bundle.html.includes('<meta name="referrer" content="no-referrer">'));
+  assert(!/<script/i.test(bundle.html));
   assert(!bundle.markdown.includes('<script>') && !bundle.markdown.includes('](javascript:'));
   assert.deepEqual(JSON.parse(bundle.backupJson), {
     format: 'kitflint.glance.backup', version: 1, exportedAt: bundle.exportedAt, snapshot: linked.snapshot,

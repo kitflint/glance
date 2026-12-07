@@ -151,3 +151,26 @@ test('R078 review: a project file cannot put its own words into the messages to 
   }
   assert.deepEqual(read({ requiredHeadings: ['Current state', 'Next steps 2'] }).requiredHeadings, ['Current state', 'Next steps 2']);
 });
+
+test('R078 review: a project file can lower the hand-over line, end to end', (t) => {
+  const { dir, env } = tempState(t);
+  const project = join(dir, 'project');
+  mkdirSync(join(project, '.kitflint'), { recursive: true });
+  writeFileSync(join(project, '.kitflint', 'smartzone.json'), JSON.stringify({ schema: 1, lines: { handoverAt: 200000 } }));
+  const r = ingest('statusline', {
+    session_id: sid, cwd: project, model: { id: 'claude-opus-5-5' },
+    context_window: { context_window_size: 1000000, current_usage: { input_tokens: 1, cache_creation_input_tokens: 1, cache_read_input_tokens: 1000 } },
+  }, { env });
+  assert.equal(r.record.lines.handoverAt.value, 200000);
+});
+
+test('R078 review: a folder name cannot send terminal escapes or hide behind bidi characters', async () => {
+  const { nameOf } = await import('../core/record.mjs');
+  const esc = String.fromCharCode(27), bel = String.fromCharCode(7), rlo = String.fromCharCode(0x202e);
+  assert.equal(nameOf('/home/u/a' + esc + ']52;c;eA==' + bel + 'b'), 'a?]52;c;eA==?b');
+  assert.equal(nameOf('/home/u/x' + rlo + 'gpj.exe'), 'x?gpj.exe');
+  assert.equal(nameOf('/home/u/line' + String.fromCharCode(13) + 'fake'), 'line?fake');
+  assert.equal(nameOf('C:\\Users\\u\\Project é 漢字'), 'Project é 漢字', 'ordinary letters stay');
+  assert.equal([...nameOf('/p/' + 'n'.repeat(200))].length, 80);
+  assert.equal(nameOf('/'), null);
+});

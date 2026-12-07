@@ -6,7 +6,7 @@ import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { readingFromLine } from './log-reader.mjs';
+import { readingFromLine, synthetic } from './log-reader.mjs';
 import { computeLimits } from './limits.mjs';
 import { stepMultiplier, roundRatio } from './cost.mjs';
 import { claudeCodeProfile, modelProfile } from './profiles.mjs';
@@ -48,6 +48,7 @@ export async function requestsOf(path, since) {
     let line;
     try { line = JSON.parse(text); } catch { continue; }
     if (line?.type !== 'assistant' || line.isSidechain === true || !line.message?.usage) continue;
+    if (synthetic(line)) continue; // an error or interrupt line is not a request (R078 review)
     const r = readingFromLine(line);
     if (!r.known || Date.parse(r.at) < since) continue;
     if (!folder && typeof line.cwd === 'string' && isAbsolute(line.cwd)) folder = nameOf(line.cwd);
@@ -74,7 +75,7 @@ export function analyseSession(requests, { profiles, user = {} }) {
     const life = ttlMs[prev?.ttl ?? lastTtl ?? '5m'];
     if (prev && gap > life && q.cacheWrite >= 0.5 * q.context) {
       out.cold += 1;
-      if (priced) {
+      if (priced && q.context > 0) {
         const actual = (write * q.cacheWrite + model.read * q.cacheRead + q.input) * m;
         const warm = model.read * q.context * m;
         out.coldExtra += (actual - warm) / warm;

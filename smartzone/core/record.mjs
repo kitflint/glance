@@ -8,8 +8,15 @@ import { cacheState } from './cache.mjs';
 export const writer = 'smartzone-core/0.1.0';
 const minute = 60000;
 
-/** The folder name only, for Windows or POSIX paths alike: the only place name shown on screen. */
-export const nameOf = (root) => root.split(/[\\/]/).filter(Boolean).pop() ?? null;
+/**
+ * The folder name only, for Windows or POSIX paths alike: the only place name shown on screen. Control, bidi and
+ * invisible format characters become "?", so a folder name cannot send terminal escapes or disguise itself, and it is
+ * cut to 80 characters (R078 review).
+ */
+export const nameOf = (root) => {
+  const name = root.split(/[\\/]/).filter(Boolean).pop();
+  return name === undefined ? null : [...name.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '?')].slice(0, 80).join('');
+};
 
 export function newRecord({ sessionId, projectRoot, transcriptPath, now }) {
   return {

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
 import { effectiveMode, transition, usageEvent } from '../core/guard.mjs';
-import { acquireLock, applyEvent, listGuards } from '../core/guard-store.mjs';
+import { acquireLock, applyEvent, listGuards, readGuard } from '../core/guard-store.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { M8 } from '../core/messages.mjs';
 
@@ -129,7 +129,9 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
     const ticked = applyEvent(folder, guard.sessionId, { type: 'tick', at: now }, ctx);
     for (const a of ticked.actions ?? []) {
       if (a.kind !== 'typeM8') continue;
-      const reason = check.ok ? readyToType(target, guard, check) : check.reason;
+      // M8 goes into the new session, so pausing that session (as a pause by project name does) stops it (R078 review).
+      const targetPaused = readGuard(folder, guard.newSessionId)?.state === 'PAUSED';
+      const reason = targetPaused ? 'paused' : check.ok ? readyToType(target, guard, check) : check.reason;
       if (reason) { log.push({ sessionId: guard.sessionId, decision: 'refused M8', reason }); continue; }
       const typed = check.driver.typeLine(check.id, M8());
       log.push({ sessionId: guard.sessionId, decision: typed ? 'typed M8' : 'refused M8', ...(typed ? {} : { reason: 'driver refused; falling back to manual' }) });
