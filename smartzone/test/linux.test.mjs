@@ -3,11 +3,12 @@
 // test is skipped with its platform reason printed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
 import { A, B, sim } from './kit/sim.mjs';
-import { manualDriver, tmuxDriver } from '../watcher/drivers.mjs';
+import { foregroundGroup, manualDriver, tmuxDriver as realTmuxDriver } from '../watcher/drivers.mjs';
+import { spawn } from 'node:child_process';
 
 const linux = process.platform === 'linux';
 const skip = !linux && 'Linux only (GML-S10)';
@@ -39,6 +40,15 @@ else process.exit(1);
 }
 
 const typedLines = (calls) => calls.filter((c) => c[0] === 'send-keys');
+
+/** The tmux driver with a stand-in /proc stat: the pane's foreground group is the screen file's `tpgid`, else its pid. */
+function tmuxDriver(program) {
+  const statePath = join(program, '..', 'screen.json');
+  return realTmuxDriver(program, { platform: 'linux', readStat: (pid) => {
+    const s = JSON.parse(readFileSync(statePath, 'utf8'));
+    return `${pid} (claude) S 1 ${pid} ${pid} 34816 ${s.tpgid ?? s.pid} 4194560`;
+  } });
+}
 
 test('Linux: after a whole cycle every state folder entry is 0700 or 0600, ours, and not a link', { skip }, (t) => {
   const w = sim(t);
@@ -77,6 +87,7 @@ test('Linux tmux driver refusals: a draft, a dead pane, another pane process, a 
     ['a draft on the prompt line', { screen: '❯ half a sentence\n' }, 'terminal is not idle'],
     ['a dead pane', { dead: true }, 'terminal not live'],
     ['another process owns the pane', { pid: 999 }, 'another process is in the foreground'],
+    ['a child job is in front of Claude Code (m2)', { tpgid: 5150 }, 'another process is in the foreground'],
   ];
   for (const [name, change, reason] of cases) {
     const w = sim(t, { terminal: '%3', terminalVar: 'TMUX_PANE' });
@@ -98,4 +109,32 @@ test('Linux manual driver: nothing is typed, and the strip says what to type', {
   assert.equal(w.watch(35)[0].decision, 'manual');
   assert.equal(w.typed.length, 0);
   assert.equal(w.tile(A, 36).guardText, 'handover saved: type /clear');
+});
+
+test('GML-S11 m2: the foreground group comes from tpgid, not the pane\'s first process, and only on Linux', (t) => {
+  const stat = (tpgid) => () => `77 (sh) S 1 77 77 34816 ${tpgid} 4194560`;
+  assert.equal(foregroundGroup(77, stat(77)), 77);
+  assert.equal(foregroundGroup(77, stat(91)), 91, 'a job in front is reported');
+  assert.equal(foregroundGroup(77, stat(-1)), undefined, 'no controlling terminal');
+  assert.equal(foregroundGroup(77, () => 'garbage'), undefined);
+  assert.equal(foregroundGroup(77, () => { throw new Error('gone'); }), undefined);
+  assert.equal(foregroundGroup('x', stat(77)), undefined);
+  assert.equal(realTmuxDriver('tmux-not-called', { platform: 'darwin' }).inspect('%1'), undefined, 'elsewhere: unreadable');
+  assert.equal(realTmuxDriver('tmux-not-called', { platform: 'win32' }).inspect('%1'), undefined);
+});
+
+test('GML-S11 m2, real pty: a shell\'s foreground job is in front of the shell (script from the base image)', { skip: skip || (!existsSync('/usr/bin/script') && 'needs script(1)') }, async (t) => {
+  const child = spawn('/usr/bin/script', ['-qec', 'sh -ic "sleep 30 & sleep 20"', '/dev/null'], { stdio: 'ignore' });
+  t.after(() => { try { process.kill(-child.pid); } catch { child.kill('SIGKILL'); } });
+  const find = (cmd) => readdirSync('/proc').filter((p) => /^\d+$/.test(p)).find((p) => { try { return readFileSync(`/proc/${p}/cmdline`, 'utf8').replace(/\0/g, ' ').trim() === cmd; } catch { return false; } });
+  let shell, front, back;
+  for (let i = 0; i < 50 && !(shell && front && back); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    shell = find('sh -ic sleep 30 & sleep 20'); front = find('sleep 20'); back = find('sleep 30');
+  }
+  assert.ok(shell && front && back, 'the pty processes started');
+  assert.equal(foregroundGroup(Number(shell)), Number(front), 'the shell (the pane\'s first process) is not in front');
+  assert.equal(foregroundGroup(Number(front)), Number(front), 'the foreground job leads its own group');
+  assert.notEqual(foregroundGroup(Number(back)), Number(back), 'a background job is not in front');
+  for (const p of [front, back, shell]) { try { process.kill(Number(p), 'SIGKILL'); } catch { /* gone */ } }
 });

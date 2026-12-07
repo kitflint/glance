@@ -4,6 +4,7 @@
 // The hc and herdr JSON field names were not recorded in GML-S01, so the parsers accept the likely names and treat
 // anything else as unreadable (S07 design, open point 1).
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const limitMs = 3000;
 
@@ -66,14 +67,31 @@ export function herdrDriver(program = 'herdr') {
   };
 }
 
-export function tmuxDriver(program = 'tmux') {
+/**
+ * The terminal's foreground process group for a process on it (field 8 of /proc/<pid>/stat, tpgid), or undefined.
+ * It is the pid of the group's leader: the process actually in front, unlike tmux's #{pane_pid} (GML-S11 m2).
+ */
+export function foregroundGroup(pid, readStat = (p) => readFileSync(`/proc/${p}/stat`, 'utf8')) {
+  if (!intOf(pid)) return undefined;
+  try {
+    const stat = readStat(pid);
+    return intOf(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[5]);
+  } catch { return undefined; }
+}
+
+export function tmuxDriver(program = 'tmux', { platform = process.platform, readStat } = {}) {
   return {
     name: 'tmux',
     inspect: (id) => {
+      // Only Linux can say which process group is in front; elsewhere the pane is unreadable, so it stays manual.
+      if (platform !== 'linux') return undefined;
       const out = call(program, ['display-message', '-p', '-t', id, '#{pane_pid}\t#{pane_current_path}\t#{pane_dead}\t#{pane_current_command}']);
       if (!out) return undefined;
-      const [pid, cwd, dead] = out.trim().split('\t');
-      // tmux reports the pane's first process; Claude Code must be that process itself to pass the foreground check.
+      const [panePid, cwd, dead] = out.trim().split('\t');
+      // The foreground pid is the terminal's foreground group, read from the pane's first process (m2). The watcher
+      // requires it to be Claude Code's pid, so a child job in front is refused.
+      const pid = foregroundGroup(intOf(panePid), readStat);
+      if (!pid) return undefined;
       // tmux has no activity state, so the pane counts as idle only when the screen shows an empty prompt.
       const idle = promptLineEmpty(call(program, ['capture-pane', '-p', '-t', id])) === true;
       return normaliseInspect({ pid, cwd, dead: dead === '1', state: idle ? 'idle' : 'working' });
