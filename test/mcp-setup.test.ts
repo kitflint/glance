@@ -34,6 +34,12 @@ test('board folders the MCP server would refuse are refused, and a quote on Wind
   const base = { execPath: 'C:\\node.exe', script: 'D:\\g\\mcp-main.ts', allowWrites: false };
   for (const root of ['', 'relative\\board', 'D:board']) assert.equal(setupText({ ...base, root, windows: true }).ok, false, root);
   for (const root of ['', 'boards/app', '/', '/a/../b']) assert.equal(setupText({ ...base, execPath: '/n', script: '/g', root, windows: false }).ok, false, root);
+  // Branch review H2: a root ending in a backslash keeps --allow-writes as its own argument.
+  for (const root of ['D:\\Boards\\', 'D:\\']) {
+    const r = setupText({ ...base, root, allowWrites: true, windows: true });
+    assert.equal(r.ok, true, root);
+    assert.ok(r.ok && r.claudeCode.endsWith(`--root "${root}\\" --allow-writes`), r.ok ? r.claudeCode : root);
+  }
   const quoted = setupText({ ...base, root: 'D:/Boards/say"hi', windows: true });
   assert.equal(quoted.ok, false);
   assert.match(quoted.ok ? '' : quoted.message, /double quote/);

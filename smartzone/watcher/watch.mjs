@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { effectiveMode, usageEvent } from '../core/guard.mjs';
+import { effectiveMode, transition, usageEvent } from '../core/guard.mjs';
 import { acquireLock, applyEvent, listGuards } from '../core/guard-store.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { M8 } from '../core/messages.mjs';
@@ -117,7 +117,9 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
     const ctx = { mode, tokens: null };
     if (dryRun) {
       if (guard.state === 'CLEAR_PENDING' && mode === 'auto') {
-        const reason = check.ok ? readyToType(record, guard, check) : check.reason;
+        let reason = check.ok ? readyToType(record, guard, check) : check.reason;
+        // The guard's own checks too (fresh, no new turn, not typed already), on a copy: nothing is written (branch review C6).
+        if (!reason && transition(structuredClone(guard), { type: 'watcher', at: now, conditionsHold: true }, ctx).guard.state !== 'CLEAR_SENT') reason = 'guard did not allow it';
         log.push({ sessionId: guard.sessionId, decision: reason ? 'would not type' : 'would type /clear', ...(reason ? { reason } : {}) });
       }
       continue;

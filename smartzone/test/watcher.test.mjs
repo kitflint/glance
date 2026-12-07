@@ -188,6 +188,17 @@ test('second review m8: watchOnceLocked releases the lock when the pass throws',
   again();
 });
 
+test('branch review C6: watch --dry-run agrees with a real pass on the guard checks, and writes nothing', (t) => {
+  const ready = world(t);
+  assert.deepEqual(ready.run({ dryRun: true }), [{ sessionId: A, decision: 'would type /clear' }]);
+  for (const guard of [{ verifiedAt: now - 16 * 60000 }, { lastTurnAt: now - 30000 }, { clearTypedFor: hid }]) {
+    const w = world(t, { guard });
+    assert.deepEqual(w.run({ dryRun: true }), [{ sessionId: A, decision: 'would not type', reason: 'guard did not allow it' }], JSON.stringify(guard));
+    assert.equal(readGuard(w.dir, A).state, 'CLEAR_PENDING', 'nothing written');
+    assert.equal(w.typed.length, 0);
+  }
+});
+
 test('M8 is typed once into the new session after a 3-minute stall', (t) => {
   const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
   const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't1' } };

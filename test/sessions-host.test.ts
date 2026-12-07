@@ -1,7 +1,7 @@
 // GML-S04: the Sessions strip routes on the Glance host. They use the same loopback, session-authorised API and
 // origin checks as the board; the handover request is the strip's only write; no session data enters the board.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -119,4 +119,15 @@ test('GML-U10: a session in one of the board\'s folders is marked thisBoard, and
   assert.equal(after.body.sessions[0].thisBoard, true);
   const text = JSON.stringify(after.body);
   assert.equal(text.includes(project) || text.includes(project.replace(/\\/g, '\\\\')), false);
+});
+
+test('branch review H5: an unreadable sessions folder gets its own message, not the board one', async (t) => {
+  const { host, auth, state } = await fixture(t);
+  rmSync(join(state, 'sessions'), { recursive: true, force: true });
+  writeFileSync(join(state, 'sessions'), 'not a folder', { mode: 0o600 });
+  const r = await call(host.origin, '/api/sessions', { headers: auth });
+  assert.equal(r.status, 500);
+  assert.equal(r.body.error.code, 'SESSIONS_UNAVAILABLE');
+  assert.equal(r.body.error.message, 'The AI sessions could not be read.');
+  assert.equal((await call(host.origin, '/api/board', { headers: auth })).status, 200, 'the board still works');
 });

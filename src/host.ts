@@ -363,7 +363,15 @@ export async function startHost(root: string, options?: {
       return;
     }
     if (method === 'GET') {
-      if (path === '/api/sessions') reply(res, 200, sessionsView({ env: smartzoneEnv, boardFolders: boardFolders() }));
+      if (path === '/api/sessions') {
+        // Its own failure message: a SmartZone file that cannot be read says nothing about the board (branch review H5).
+        let view;
+        try { view = sessionsView({ env: smartzoneEnv, boardFolders: boardFolders() }); } catch {
+          refuse(res, 500, 'SESSIONS_UNAVAILABLE', 'The AI sessions could not be read.');
+          return;
+        }
+        reply(res, 200, view);
+      }
       else if (path === '/api/board') sendBoard(res, recoveryFailure ?? board.read());
       else sendBoard(res, board.recoverySnapshot());
       return;

@@ -11,7 +11,9 @@ export type SetupResult = { ok: true; claudeCode: string; desktopJson: string } 
 const supportedNode = 'v24.22.1';
 
 function quote(value: string, windows: boolean): string | undefined {
-  if (windows) return value.includes('"') ? undefined : '"' + value + '"';
+  // Windows: backslashes just before the closing quote are doubled, or the last one would escape the quote and the
+  // rest of the line (--allow-writes) would become part of the path (branch review H2).
+  if (windows) return value.includes('"') ? undefined : '"' + value.replace(/(\\+)$/, '$1$1') + '"';
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 

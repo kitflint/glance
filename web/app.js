@@ -212,7 +212,12 @@ async function autoRefresh() {
   autoChecking = true;
   let payload;
   // The header only marks the read as a background check for tests and logs; the host treats it like any read.
-  try { payload = await api('/api/board', undefined, { 'X-Glance-Check': 'auto' }); } catch { return; } finally { autoChecking = false; }
+  try { payload = await api('/api/board', undefined, { 'X-Glance-Check': 'auto' }); } catch (error) {
+    // A token the host no longer accepts (it restarted) goes back to the access screen instead of polling forever
+    // (branch review H3); any other failure is retried on the next tick.
+    if (error instanceof RequestFailure && error.status === 401) handleReadFailure(error);
+    return;
+  } finally { autoChecking = false; }
   if (epoch !== boardEpoch || !payload?.initialized || autoRefreshBlocked()) return;
   if (payload.version === confirmed.version && payload.snapshot.boardId === confirmed.snapshot.boardId) return;
   if (editor) {
@@ -2747,7 +2752,10 @@ async function sessionsCall(route, body) {
     headers, cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(5000), sessionsAbort.signal]),
   });
   const payload = await response.json();
-  if (response.status === 401) throw new Error('session ended');
+  if (response.status === 401) {
+    if (token) accessPanel(); // the host no longer accepts this token: back to the access screen (branch review H3)
+    throw new Error('session ended');
+  }
   return payload?.error?.message ? { ok: false, message: payload.error.message } : payload;
 }
 
