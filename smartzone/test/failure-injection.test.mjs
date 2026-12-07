@@ -96,10 +96,11 @@ test('B5: the usage limit is reached: nothing is typed, and the strip says the g
 
 test('GML-S11 m7: at a usage limit with a known reset the guard pauses itself until the reset, and a person\'s pause is kept', (t) => {
   const limited = (w, resetS) => ({ rate_limits: { seven_day: { used_percentage: 100, resets_at: Math.floor(w.at(resetS) / 1000) } } });
-  // The watcher pauses a verified session, the strip says so, and the pause ends by itself at the reset time.
+  // A session with no handover under way is paused, the strip says so, and the watcher ends the pause at the reset time.
   const w = sim(t);
-  w.verified(A, 0);
+  w.statusLine(A, 0);
   w.statusLine(A, 31, 320000, limited(w, 600));
+  w.stop(A, 32); // the hook sends the pause
   w.watch(35);
   assert.equal(w.guard(A).state, 'PAUSED');
   assert.equal(w.guard(A).pauseReason, 'usage limit');
@@ -119,6 +120,28 @@ test('GML-S11 m7: at a usage limit with a known reset the guard pauses itself un
   n.statusLine(A, 31, 320000, { rate_limits: { seven_day: { used_percentage: 100 } } });
   n.watch(35);
   assert.notEqual(n.guard(A).state, 'PAUSED');
+  // Second review M2: a handover under way is not paused, so it still links across /clear and M3 is injected.
+  const c = sim(t);
+  c.verified(A, 0);
+  c.statusLine(A, 31, 320000, limited(c, 600));
+  c.watch(35);
+  assert.equal(c.guard(A).state, 'CLEAR_PENDING', 'not paused');
+  assert.equal(c.watch(36)[0]?.reason ?? 'usage limit reached', 'usage limit reached', 'and nothing is typed at the limit');
+  c.hook(A, 'SessionEnd', { reason: 'clear' }, 40);
+  assert.equal(c.guard(A).state, 'CLEARED');
+  const m3 = c.hook(B, 'SessionStart', { source: 'clear' }, 41);
+  assert.equal(c.guard(A).state, 'RESUMED', 'linked across /clear');
+  assert.ok(JSON.stringify(m3).includes('additionalContext'), 'M3 injected');
+  // Second review M1: a person's pause during a usage-limit pause is theirs and outlasts the reset.
+  const q = sim(t);
+  q.statusLine(A, 0);
+  q.statusLine(A, 31, 320000, limited(q, 600));
+  q.stop(A, 32); // the hook sends the pause
+  q.watch(35);
+  guardCommand(q.dir, 'pause', A, {});
+  q.watch(601);
+  assert.equal(q.guard(A).state, 'PAUSED');
+  assert.equal(q.guard(A).pauseReason, 'person');
   // A pause the person made is never given an end time by a usage limit.
   const p = sim(t);
   p.verified(A, 0);
@@ -128,6 +151,21 @@ test('GML-S11 m7: at a usage limit with a known reset the guard pauses itself un
   p.watch(601);
   assert.equal(p.guard(A).state, 'PAUSED');
   assert.equal(p.guard(A).pauseReason, 'person');
+});
+
+test('second review m5 and m7: a record naming another session, and a terminal id with a leading dash', (t) => {
+  // m5: a record whose sessionId differs from its file name is not used: no typing, and the watcher does not throw.
+  const w = sim(t);
+  w.verified(A, 0);
+  const record = readJsonPrivate(join(w.dir, 'sessions', `${A}.json`));
+  writeJsonAtomic(join(w.dir, 'sessions'), `${A}.json`, { ...record, sessionId: 'x/y' });
+  assert.doesNotThrow(() => w.watch(35));
+  assert.equal(w.typed.length, 0);
+  // m7: ingest no longer stores an id the watcher would refuse.
+  const d = sim(t, { terminal: '-t' });
+  d.statusLine(A, 0);
+  d.hook(A, 'SessionStart', { source: 'startup' }, 1);
+  assert.equal(readJsonPrivate(join(d.dir, 'sessions', `${A}.json`)).terminal.id, null);
 });
 
 test('GML-S11 m9: a tampered driver name or terminal id in a record is a refusal, never a crash', (t) => {

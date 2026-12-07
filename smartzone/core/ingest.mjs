@@ -161,7 +161,7 @@ export function ingest(kind, input, { env = process.env, now = new Date().toISOS
       record.process.claudePid = pid;
     }
     const terminal = [['hc', env.HC_TERMINAL_ID], ['herdr', env.HERDR_PANE_ID], ['tmux', env.TMUX_PANE]]
-      .find(([, id]) => typeof id === 'string' && /^[%A-Za-z0-9_.:-]{1,64}$/.test(id));
+      .find(([, id]) => typeof id === 'string' && /^[%A-Za-z0-9_.:][%A-Za-z0-9_.:-]{0,63}$/.test(id)); // the watcher's rule: no leading '-'
     if (terminal) record.terminal = { driver: terminal[0], id: terminal[1] };
   }
 

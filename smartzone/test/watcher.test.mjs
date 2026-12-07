@@ -157,6 +157,15 @@ test('GML-S11 m3: watch --once does nothing while another watcher holds the lock
   assert.ok(Array.isArray(watchOnceLocked({ folder: w.dir, drivers: {}, now, platform: 'linux', startTimeOf: () => ({ key: 'st1', at: now - 120000 }) })));
 });
 
+test('second review m8: watchOnceLocked releases the lock when the pass throws', (t) => {
+  const w = world(t);
+  const throwing = { fake: { name: 'fake', inspect: () => { throw new Error('driver failed'); } }, manual: manualDriver };
+  assert.throws(() => watchOnceLocked({ folder: w.dir, drivers: throwing, now, platform: 'linux', startTimeOf: () => ({ key: 'st1', at: now - 120000 }) }), /driver failed/);
+  const again = acquireLock(w.dir, 'watcher.lock');
+  assert.equal(typeof again, 'function', 'the lock was released');
+  again();
+});
+
 test('M8 is typed once into the new session after a 3-minute stall', (t) => {
   const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
   const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't1' } };

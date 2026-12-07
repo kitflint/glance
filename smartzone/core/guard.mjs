@@ -94,6 +94,8 @@ export function transition(guard, event, ctx = {}) {
     };
     if (event.type === 'resume' && (g.pauseReason === 'person' || (g.pauseUntil && at >= g.pauseUntil))) restore();
     else if (event.type === 'tick' && g.pauseUntil && at >= g.pauseUntil) restore();
+    // A person's pause during a usage-limit pause becomes theirs: no end time, only they resume it (second review M1).
+    else if (event.type === 'pause') { g.pauseReason = 'person'; g.pauseUntil = null; }
     // A usage limit never sets an end time on a pause the person made: only they resume it (GML-S11 m7).
     else if (event.type === 'usageLimit') { if (g.pauseReason !== 'person') g.pauseUntil = Math.max(g.pauseUntil ?? 0, event.resetAt ?? 0) || null; }
     else if (!['Stop', 'watcher', 'PostToolUse', 'pause', 'resume', 'skip', 'tick'].includes(event.type)
@@ -111,6 +113,9 @@ export function transition(guard, event, ctx = {}) {
   switch (event.type) {
     case 'pause':
     case 'usageLimit': {
+      // A usage limit pauses only a guard with no handover under way: pausing one would break the link across /clear
+      // and M8, and a FAILED guard must wait for the person (second review M2, m4). The watcher still types nothing.
+      if (event.type === 'usageLimit' && g.state !== 'ARMED') break;
       const from = g.state;
       go('PAUSED', event.type === 'pause' ? 'person paused' : 'usage limit');
       g.pausedFrom = from;

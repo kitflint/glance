@@ -134,8 +134,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 
 - **Dry run:** every command takes `--dry-run`, which shows what would change and changes nothing.
 - **Usage limit:** when a usage limit Claude Code reports reaches 100%, nothing is typed. If Claude Code also reports
-  when that limit resets, the guard pauses itself until then, and the strip says the guard is paused. A pause you made
-  yourself stays until you resume it.
+  when that limit resets and no handover is under way, the guard pauses itself until then, and the strip says the guard
+  is paused. A handover already under way is not paused, so it can still finish after you type `/clear`. A pause you
+  make yourself, even during a usage-limit pause, stays until you resume it.
 
 ## Recovery
 

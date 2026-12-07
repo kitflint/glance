@@ -42,7 +42,8 @@ export function osStartTime(pid, platform = process.platform) {
 function readRecord(folder, sessionId) {
   if (!validSessionId(sessionId)) return undefined;
   const r = readJsonPrivate(join(folder, 'sessions', `${sessionId}.json`));
-  return r?.schema === 1 ? r : undefined;
+  // The record must name the same session as its file, or its own id could name another file (second review m5).
+  return r?.schema === 1 && r.sessionId === sessionId ? r : undefined;
 }
 
 /**

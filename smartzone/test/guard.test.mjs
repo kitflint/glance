@@ -201,15 +201,29 @@ test('rows 21 to 23 and 25: M6 on PreCompact, PostCompact re-arms, StopFailure i
 });
 
 test('row 24 and pause: nothing is asked for or typed while paused; facts still move the remembered state', () => {
-  const limit = transition(verifiedGuard(), { type: 'usageLimit', at: s(20), resetAt: s(3600) }, auto);
-  assert.equal(limit.guard.state, 'PAUSED'); assert.equal(limit.guard.pausedFrom, 'CLEAR_PENDING');
-  assert.deepEqual(transition(limit.guard, { type: 'watcher', at: s(30), conditionsHold: true }, auto).actions, []);
+  const limit = transition(at('ARMED'), { type: 'usageLimit', at: s(20), resetAt: s(3600) }, auto);
+  assert.equal(limit.guard.state, 'PAUSED'); assert.equal(limit.guard.pausedFrom, 'ARMED');
+  assert.deepEqual(transition(limit.guard, { type: 'Stop', at: s(30), ...idle }, auto).actions, []);
   assert.deepEqual(transition(limit.guard, { type: 'resume', at: s(40) }, auto).guard.state, 'PAUSED', 'a usage-limit pause waits for the reset');
-  const cleared = transition(limit.guard, { type: 'SessionEnd', at: s(50), reason: 'clear' }, auto);
+  assert.equal(transition(limit.guard, { type: 'tick', at: s(3600) }, auto).guard.state, 'ARMED');
+  // Second review M2 and m4: a handover under way, or a failed one, is never paused by a usage limit.
+  for (const g of [verifiedGuard(), verifiedGuard({ state: 'CLEARED', clearedAt: s(30) }), verifiedGuard({ state: 'RESUMED', clearedAt: s(30), newSessionId: sid2 }), at('FAILED', { failedReason: 'x', handoverId: hid })]) {
+    const r = transition(g, { type: 'usageLimit', at: s(40), resetAt: s(3600) }, auto);
+    assert.equal(r.guard.state, g.state, g.state);
+    assert.deepEqual(r.actions, [], g.state);
+  }
+  // Second review M1: a person's pause during a usage-limit pause becomes theirs and outlasts the reset.
+  const mine = transition(limit.guard, { type: 'pause', at: s(50) }, auto);
+  assert.equal(mine.guard.pauseReason, 'person'); assert.equal(mine.guard.pauseUntil, null);
+  assert.equal(transition(mine.guard, { type: 'tick', at: s(3600) }, auto).guard.state, 'PAUSED');
+  assert.equal(transition(mine.guard, { type: 'resume', at: s(3601) }, auto).guard.state, 'ARMED');
+  // Facts still move the remembered state of a paused handover (a person's pause).
+  const paused = transition(verifiedGuard(), { type: 'pause', at: s(20) }, auto);
+  assert.deepEqual(transition(paused.guard, { type: 'watcher', at: s(30), conditionsHold: true }, auto).actions, []);
+  const cleared = transition(paused.guard, { type: 'SessionEnd', at: s(50), reason: 'clear' }, auto);
   assert.equal(cleared.guard.state, 'PAUSED'); assert.equal(cleared.guard.pausedFrom, 'CLEARED');
   assert.equal(cleared.journal[0].whilePaused, true);
-  const back = transition(cleared.guard, { type: 'tick', at: s(3600) }, auto);
-  assert.equal(back.guard.state, 'CLEARED');
+  assert.equal(transition(cleared.guard, { type: 'resume', at: s(60) }, auto).guard.state, 'CLEARED');
   const person = transition(at('ARMED'), { type: 'pause', at: s(1) }, auto);
   assert.deepEqual(transition(person.guard, { type: 'Stop', at: s(2), ...idle }, auto).actions, []);
   assert.equal(transition(person.guard, { type: 'resume', at: s(3) }, auto).guard.state, 'ARMED');
