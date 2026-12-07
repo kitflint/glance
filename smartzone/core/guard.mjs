@@ -27,6 +27,15 @@ export function effectiveMode({ level, tool = 'claude-code', headless = false, p
  * 100% and every window at 100% has a known reset time still ahead, so the pause always ends by itself; without a
  * reset time the watcher still refuses to type (10.4 item 5), and nothing is paused (GML-S11 review m7).
  */
+export function usageEvent(planLimits, at) {
+  const limit = usageLimitEvent(planLimits, at);
+  if (limit) return limit;
+  // The limit has lifted: some window has a reading and every reading is below 100% (second review m3).
+  const p = planLimits ?? {};
+  const pcts = [p.sevenDayPct, p.fiveHourPct].filter((x) => typeof x === 'number');
+  return pcts.length && pcts.every((x) => x < 100) ? { type: 'usageOk', at } : undefined;
+}
+
 export function usageLimitEvent(planLimits, at) {
   const p = planLimits ?? {};
   const full = [[p.sevenDayPct, p.sevenDayResetsAt], [p.fiveHourPct, p.fiveHourResetsAt]].filter(([pct]) => typeof pct === 'number' && pct >= 100);
@@ -92,7 +101,12 @@ export function transition(guard, event, ctx = {}) {
       go(to, 'pause ended');
       g.pausedFrom = null; g.pauseUntil = null; g.pauseReason = null;
     };
-    if (event.type === 'resume' && (g.pauseReason === 'person' || (g.pauseUntil && at >= g.pauseUntil))) restore();
+    if (event.type === 'resume') {
+      // The person can end any pause. Ending a usage-limit pause early holds off a new one until its reset (m3).
+      const until = g.pauseReason === 'usage limit' && g.pauseUntil && at < g.pauseUntil ? g.pauseUntil : null;
+      restore();
+      if (until) g.limitOverriddenUntil = until;
+    } else if (event.type === 'usageOk') { if (g.pauseReason === 'usage limit') restore(); }
     else if (event.type === 'tick' && g.pauseUntil && at >= g.pauseUntil) restore();
     // A person's pause during a usage-limit pause becomes theirs: no end time, only they resume it (second review M1).
     else if (event.type === 'pause') { g.pauseReason = 'person'; g.pauseUntil = null; }
@@ -115,7 +129,7 @@ export function transition(guard, event, ctx = {}) {
     case 'usageLimit': {
       // A usage limit pauses only a guard with no handover under way: pausing one would break the link across /clear
       // and M8, and a FAILED guard must wait for the person (second review M2, m4). The watcher still types nothing.
-      if (event.type === 'usageLimit' && g.state !== 'ARMED') break;
+      if (event.type === 'usageLimit' && (g.state !== 'ARMED' || (g.limitOverriddenUntil && at < g.limitOverriddenUntil))) break;
       const from = g.state;
       go('PAUSED', event.type === 'pause' ? 'person paused' : 'usage limit');
       g.pausedFrom = from;
@@ -123,6 +137,9 @@ export function transition(guard, event, ctx = {}) {
       g.pauseUntil = event.type === 'usageLimit' ? event.resetAt ?? null : null;
       break;
     }
+    case 'usageOk':
+      if (g.limitOverriddenUntil) g.limitOverriddenUntil = null;
+      break;
     case 'resume':
       if (g.state === 'FAILED') { resetHandover(g); go('ARMED', 'person resumed'); }
       break;

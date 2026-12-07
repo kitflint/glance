@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { ingest } from '../core/ingest.mjs';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
-import { effectiveMode, needsVerification, usageLimitEvent } from '../core/guard.mjs';
+import { effectiveMode, needsVerification, usageEvent } from '../core/guard.mjs';
 import {
   applyEvent, claim, consumeRequest, listGuards, readGuard, requestLive, withdrawClaim, withdrawOldClaims, writeClaim,
 } from '../core/guard-store.mjs';
@@ -126,7 +126,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   };
 
   apply(sid, { type: 'tick', at }); // time rows for this session's own guard
-  const limit = usageLimitEvent(record.planLimits, at); // row 24: pause until the reset time
+  const limit = usageEvent(record.planLimits, at); // row 24: pause until the reset time
   if (limit) apply(sid, limit);
 
   // 10.7: link a new session after /clear to the one cleared within 120 s by the same Claude Code process and folder.

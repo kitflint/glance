@@ -132,6 +132,30 @@ test('GML-S11 m7: at a usage limit with a known reset the guard pauses itself un
   const m3 = c.hook(B, 'SessionStart', { source: 'clear' }, 41);
   assert.equal(c.guard(A).state, 'RESUMED', 'linked across /clear');
   assert.ok(JSON.stringify(m3).includes('additionalContext'), 'M3 injected');
+  // Second review m3: the pause ends when the status line drops below 100%, and after the person's override the
+  // watcher still types nothing at 100%.
+  const o = sim(t);
+  o.statusLine(A, 0);
+  o.statusLine(A, 31, 320000, limited(o, 600));
+  o.stop(A, 32);
+  assert.equal(o.guard(A).state, 'PAUSED');
+  o.statusLine(A, 40, 320000, { rate_limits: { seven_day: { used_percentage: 40, resets_at: Math.floor(o.at(600) / 1000) } } });
+  o.watch(41);
+  assert.equal(o.guard(A).state, 'ARMED', 'ended when the limit lifted');
+  const v = sim(t);
+  v.verified(A, 0);
+  v.statusLine(A, 31, 320000, limited(v, 600));
+  guardCommand(v.dir, 'resume', A, {});
+  assert.equal(v.watch(35)[0].reason, 'usage limit reached');
+  assert.equal(v.typed.length, 0);
+  // m6: ingest stamps the pid again on SessionStart(resume), so a new process under the same pid can be proven.
+  const r = sim(t);
+  r.hook(A, 'SessionStart', { source: 'startup' }, 0);
+  const first = readJsonPrivate(join(r.dir, 'sessions', `${A}.json`)).process.claudePidSeenAt;
+  r.hook(A, 'Stop', { stop_hook_active: false }, 5);
+  assert.equal(readJsonPrivate(join(r.dir, 'sessions', `${A}.json`)).process.claudePidSeenAt, first, 'not on other hooks');
+  r.hook(A, 'SessionStart', { source: 'resume' }, 10);
+  assert.notEqual(readJsonPrivate(join(r.dir, 'sessions', `${A}.json`)).process.claudePidSeenAt, first);
   // Second review M1: a person's pause during a usage-limit pause is theirs and outlasts the reset.
   const q = sim(t);
   q.statusLine(A, 0);

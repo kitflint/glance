@@ -204,7 +204,15 @@ test('row 24 and pause: nothing is asked for or typed while paused; facts still 
   const limit = transition(at('ARMED'), { type: 'usageLimit', at: s(20), resetAt: s(3600) }, auto);
   assert.equal(limit.guard.state, 'PAUSED'); assert.equal(limit.guard.pausedFrom, 'ARMED');
   assert.deepEqual(transition(limit.guard, { type: 'Stop', at: s(30), ...idle }, auto).actions, []);
-  assert.deepEqual(transition(limit.guard, { type: 'resume', at: s(40) }, auto).guard.state, 'PAUSED', 'a usage-limit pause waits for the reset');
+  // Second review m3: the person can end a usage-limit pause; no new usage-limit pause until that reset, then again.
+  const over = transition(limit.guard, { type: 'resume', at: s(40) }, auto).guard;
+  assert.equal(over.state, 'ARMED'); assert.equal(over.limitOverriddenUntil, s(3600));
+  assert.equal(transition(over, { type: 'usageLimit', at: s(100), resetAt: s(3600) }, auto).guard.state, 'ARMED', 'not paused again before the reset');
+  assert.equal(transition(over, { type: 'usageLimit', at: s(3700), resetAt: s(7200) }, auto).guard.state, 'PAUSED', 'paused again after it');
+  assert.equal(transition(over, { type: 'usageOk', at: s(200) }, auto).guard.limitOverriddenUntil, null, 'the limit lifting clears the override');
+  // m3: a reading below 100% ends a usage-limit pause, but never a person's pause.
+  assert.equal(transition(limit.guard, { type: 'usageOk', at: s(60) }, auto).guard.state, 'ARMED');
+  assert.equal(transition(transition(at('ARMED'), { type: 'pause', at: s(1) }, auto).guard, { type: 'usageOk', at: s(2) }, auto).guard.state, 'PAUSED');
   assert.equal(transition(limit.guard, { type: 'tick', at: s(3600) }, auto).guard.state, 'ARMED');
   // Second review M2 and m4: a handover under way, or a failed one, is never paused by a usage limit.
   for (const g of [verifiedGuard(), verifiedGuard({ state: 'CLEARED', clearedAt: s(30) }), verifiedGuard({ state: 'RESUMED', clearedAt: s(30), newSessionId: sid2 }), at('FAILED', { failedReason: 'x', handoverId: hid })]) {

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { effectiveMode, usageLimitEvent } from '../core/guard.mjs';
+import { effectiveMode, usageEvent } from '../core/guard.mjs';
 import { acquireLock, applyEvent, listGuards } from '../core/guard-store.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { M8 } from '../core/messages.mjs';
@@ -64,15 +64,19 @@ function verifyDriver(folder, record, { drivers, startTimeOf, platform, dryRun =
   if (typeof started?.key !== 'string' || !Number.isFinite(started.at)) return { ok: false, reason: 'process start time unreadable' };
   const startsDir = join(folder, 'starts');
   const known = readJsonPrivate(join(startsDir, `${record.sessionId}.json`));
-  if (known?.schema === 1 && known.pid === pid) {
+  const stamp = record.process.claudePidSeenAt ?? null;
+  // A known start time stands unless a hook has stamped this pid again since (a resume under the same pid, m6).
+  const reprove = known?.schema === 1 && known.pid === pid && known.key !== started.key
+    && Number.isFinite(Date.parse(stamp ?? '')) && (typeof known.seenAt !== 'string' || Date.parse(stamp) > Date.parse(known.seenAt));
+  if (known?.schema === 1 && known.pid === pid && !reprove) {
     if (known.key !== started.key) return { ok: false, reason: 'a different process now has this pid' };
   } else {
-    const seen = Date.parse(record.process.claudePidSeenAt ?? '');
+    const seen = Date.parse(stamp ?? '');
     if (!Number.isFinite(seen)) return { ok: false, reason: 'process start time not provable' };
     if (started.at > seen + 2000) return { ok: false, reason: 'a different process now has this pid' };
     if (!dryRun) {
       mkdirSync(startsDir, { recursive: true, mode: 0o700 });
-      writeJsonAtomic(startsDir, `${record.sessionId}.json`, { schema: 1, pid, key: started.key, startedAt: new Date(started.at).toISOString() });
+      writeJsonAtomic(startsDir, `${record.sessionId}.json`, { schema: 1, pid, key: started.key, startedAt: new Date(started.at).toISOString(), seenAt: stamp });
     }
   }
   const inspect = driver.inspect(term.id);
@@ -118,7 +122,7 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
       }
       continue;
     }
-    const limit = usageLimitEvent(record.planLimits, now); // row 24, also for sessions with no hook running
+    const limit = usageEvent(record.planLimits, now); // row 24, also for sessions with no hook running
     if (limit) applyEvent(folder, guard.sessionId, limit, ctx);
     const ticked = applyEvent(folder, guard.sessionId, { type: 'tick', at: now }, ctx);
     for (const a of ticked.actions ?? []) {

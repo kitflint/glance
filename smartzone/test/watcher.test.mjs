@@ -80,7 +80,7 @@ test('refusals from the session and settings: no ids, changed start time, usage 
   assert.equal(noId.run()[0].decision, 'manual'); assert.equal(noId.typed.length, 0);
   const restarted = world(t);
   mkdirSync(join(restarted.dir, 'starts'), { mode: 0o700 });
-  writeJsonAtomic(join(restarted.dir, 'starts'), `${A}.json`, { schema: 1, pid: 4242, key: 'st0', startedAt: new Date(now - 300000).toISOString() });
+  writeJsonAtomic(join(restarted.dir, 'starts'), `${A}.json`, { schema: 1, pid: 4242, key: 'st0', startedAt: new Date(now - 300000).toISOString(), seenAt: new Date(now - 60000).toISOString() });
   assert.equal(restarted.run()[0].reason, 'a different process now has this pid');
   const limit = world(t, { record: { planLimits: { sevenDayPct: 100 } } });
   assert.equal(limit.run()[0].reason, 'usage limit reached');
@@ -145,6 +145,28 @@ test('GML-S11 m3: the start time is proven at first sight, kept outside the reco
   const dry = world(t);
   dry.run({ dryRun: true });
   assert.equal(existsSync(join(dry.dir, 'starts')), false);
+});
+
+test('second review m6: a session resumed under the same pid is proven again from the new stamp', (t) => {
+  const old = { schema: 1, pid: 4242, key: 'st0', startedAt: new Date(now - 900000).toISOString(), seenAt: new Date(now - 800000).toISOString() };
+  // A newer stamp (a SessionStart under the same pid) and a process that started before it: proven again, and typed.
+  const w = world(t);
+  mkdirSync(join(w.dir, 'starts'), { mode: 0o700 });
+  writeJsonAtomic(join(w.dir, 'starts'), `${A}.json`, old);
+  assert.deepEqual(w.run(), [{ sessionId: A, decision: 'typed /clear' }]);
+  const now1 = readJsonPrivate(join(w.dir, 'starts', `${A}.json`));
+  assert.equal(now1.key, 'st1'); assert.equal(now1.seenAt, new Date(now - 60000).toISOString());
+  // A newer stamp but a process that started after it: a reused pid, refused, and the file is kept.
+  const late = world(t);
+  mkdirSync(join(late.dir, 'starts'), { mode: 0o700 });
+  writeJsonAtomic(join(late.dir, 'starts'), `${A}.json`, old);
+  assert.equal(late.run({ startTimeOf: () => ({ key: 'st9', at: now - 30000 }) })[0].reason, 'a different process now has this pid');
+  assert.equal(readJsonPrivate(join(late.dir, 'starts', `${A}.json`)).key, 'st0');
+  // No new stamp since the proof: a new key is refused, as before.
+  const same = world(t);
+  mkdirSync(join(same.dir, 'starts'), { mode: 0o700 });
+  writeJsonAtomic(join(same.dir, 'starts'), `${A}.json`, { ...old, seenAt: new Date(now - 60000).toISOString() });
+  assert.equal(same.run()[0].reason, 'a different process now has this pid');
 });
 
 test('GML-S11 m3: watch --once does nothing while another watcher holds the lock', (t) => {

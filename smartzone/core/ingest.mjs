@@ -157,7 +157,9 @@ export function ingest(kind, input, { env = process.env, now = new Date().toISOS
     const pid = Number(env.CLAUDE_PID);
     if (Number.isInteger(pid) && pid > 0) {
       // When a hook first saw this pid: the watcher accepts a start time only from a process that already ran by then (m3).
-      if (record.process.claudePid !== pid || !record.process.claudePidSeenAt) record.process.claudePidSeenAt = now;
+      // Also on a SessionStart that can mean a new process under the same pid (startup, resume), so it is proven again (m6).
+      const newProcess = kind === 'SessionStart' && (input.source === 'startup' || input.source === 'resume');
+      if (record.process.claudePid !== pid || !record.process.claudePidSeenAt || newProcess) record.process.claudePidSeenAt = now;
       record.process.claudePid = pid;
     }
     const terminal = [['hc', env.HC_TERMINAL_ID], ['herdr', env.HERDR_PANE_ID], ['tmux', env.TMUX_PANE]]
