@@ -170,8 +170,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 
 - **State folder:** `$XDG_STATE_HOME/kitflint-smartzone`, or `~/.local/state/kitflint-smartzone`. It must be a real
   folder you own, mode 0700, with files 0600. Anything else is refused with "State folder is not private".
-- **Typing `/clear` automatically:** that needs the watcher and tmux. Start Claude Code inside tmux. Without a driver,
-  SmartZone saves the handover and you type `/clear`.
+- **Typing `/clear` automatically:** that needs the watcher and tmux, on Linux. Start Claude Code inside tmux. It types
+  only when Claude Code itself is in front in its pane, not a program it started. Without a driver, SmartZone saves
+  the handover and you type `/clear`.
 
 ## What has been tested
 
@@ -181,7 +182,8 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
   ubuntu-26.04).
 - **Codex:** the reader was tested on recorded, cleaned rollout samples. The Codex version they came from is not
   recorded yet.
-- **tmux:** the driver was tested against a scripted stand-in, not a real tmux server.
+- **tmux:** the driver was tested against a scripted stand-in, not a real tmux server. The check for which process is
+  in front was tested with real processes in a real terminal in the Debian container.
 - **Not tested yet:** a trial on a real working machine.
 
 See [Privacy](PRIVACY.md#smartzone-session-meter) for what SmartZone stores. [Back to README](../README.md)
