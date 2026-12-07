@@ -86,3 +86,28 @@ test('core 1, two threads: a hook and the status line at the same moment never d
   }
   assert.equal(lost, 0, `the pid was lost in ${lost} of ${pairs} pairs`);
 });
+
+test('R076: a watcher lock whose pid now belongs to another process (another start key) clears; the same key does not', (t) => {
+  const { dir } = tempState(t);
+  const plant = (startedAt) => writeFileSync(join(dir, 'watcher.lock'), JSON.stringify({ pid: process.pid + 1, startedAt, token: 'w' }), { mode: 0o600 });
+  const opts = { isGone: alive, maxAgeMs: Infinity, startedAt: 'proc:me', startKeyOf: () => 'proc:now' };
+  plant('proc:now');
+  assert.equal(acquireLock(dir, 'watcher.lock', opts), undefined, 'same start key: the watcher still runs');
+  plant(null);
+  assert.equal(acquireLock(dir, 'watcher.lock', opts), undefined, 'no stored key: kept, as before');
+  assert.equal(acquireLock(dir, 'watcher.lock', { ...opts, startKeyOf: () => undefined }), undefined, 'unknown key: kept');
+  plant('proc:old');
+  const release = acquireLock(dir, 'watcher.lock', opts);
+  assert.equal(typeof release, 'function', 'the pid was reused: taken');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'watcher.lock'), 'utf8')).startedAt, 'proc:me');
+  release();
+});
+
+test('R076: the watcher records its start key on Linux only', async () => {
+  const { watcherLockOptions } = await import('../watcher/watch.mjs');
+  const linux = watcherLockOptions('linux', (pid) => ({ key: `proc:${pid}`, at: 0 }));
+  assert.equal(linux.startedAt, `proc:${process.pid}`);
+  assert.equal(linux.startKeyOf(42), 'proc:42');
+  assert.deepEqual(watcherLockOptions('win32'), { maxAgeMs: Infinity });
+  assert.deepEqual(watcherLockOptions('darwin'), { maxAgeMs: Infinity });
+});

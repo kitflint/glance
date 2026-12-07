@@ -146,16 +146,26 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
   return log;
 }
 
+/**
+ * The watcher lock has no age limit (a running watcher holds it for hours). On Linux it records the watcher's start
+ * key, so a lock left by a killed watcher whose pid was reused clears (R076). Elsewhere the key would cost a PowerShell
+ * call, and the watcher cannot type there anyway.
+ */
+export function watcherLockOptions(platform = process.platform, startTime = osStartTime) {
+  if (platform !== 'linux') return { maxAgeMs: Infinity };
+  return { maxAgeMs: Infinity, startedAt: startTime(process.pid, platform)?.key ?? null, startKeyOf: (pid) => startTime(pid, platform)?.key };
+}
+
 /** One pass under `watcher.lock` (`watch --once`). Returns undefined if another watcher holds the lock. */
 export function watchOnceLocked(options) {
-  const release = acquireLock(options.folder, 'watcher.lock', { maxAgeMs: Infinity }); // a running watcher holds it for hours
+  const release = acquireLock(options.folder, 'watcher.lock', watcherLockOptions()); // a running watcher holds it for hours
   if (!release) return undefined;
   try { return watchOnce(options); } finally { release(); }
 }
 
 /** Runs the watcher under `watcher.lock`. Returns undefined if another watcher holds it (that one keeps running). */
 export function startWatcher(folder, options, { intervalMs = 2000, onLog = () => {} } = {}) {
-  const release = acquireLock(folder, 'watcher.lock', { maxAgeMs: Infinity });
+  const release = acquireLock(folder, 'watcher.lock', watcherLockOptions());
   if (!release) return undefined;
   const timer = setInterval(() => onLog(watchOnce({ folder, ...options, now: Date.now() })), intervalMs);
   return () => { clearInterval(timer); release(); };

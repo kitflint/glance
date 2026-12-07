@@ -25,7 +25,7 @@ function gone(pid) {
  * deletes another owner's lock (branch review core 2 and 3). Returns a release function, or undefined when the lock is
  * held by a live owner.
  */
-export function acquireLock(dir, name, { pid = process.pid, startedAt = null, isGone = gone, maxAgeMs = 30000, now = Date.now } = {}) {
+export function acquireLock(dir, name, { pid = process.pid, startedAt = null, isGone = gone, maxAgeMs = 30000, now = Date.now, startKeyOf } = {}) {
   const path = join(dir, name);
   const token = randomBytes(9).toString('hex');
   const create = () => {
@@ -44,10 +44,18 @@ export function acquireLock(dir, name, { pid = process.pid, startedAt = null, is
   try { age = now() - statSync(path).mtimeMs; } catch { /* gone: the rename below fails and we back off */ }
   const stale = owner
     ? isGone(owner.pid) || (owner.pid === pid && owner.startedAt && startedAt && owner.startedAt !== startedAt) || age > maxAgeMs
+      || reusedPid(owner, startKeyOf)
     : age > 2000;
   if (!stale) return undefined;
   try { renameSync(path, join(dir, `.${name}.stale.${randomBytes(6).toString('hex')}`)); } catch { return undefined; }
   try { return create(); } catch { return undefined; }
+}
+
+/** The owner's pid now belongs to a process with another known start key: its holder is gone and the pid reused. */
+function reusedPid(owner, startKeyOf) {
+  if (!startKeyOf || typeof owner.startedAt !== 'string' || !Number.isInteger(owner.pid)) return false;
+  const key = startKeyOf(owner.pid);
+  return typeof key === 'string' && key !== owner.startedAt;
 }
 
 export function readGuard(folder, sessionId) {
