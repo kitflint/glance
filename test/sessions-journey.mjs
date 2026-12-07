@@ -18,7 +18,8 @@ const state = join(fixture, 'state');
 const board = join(fixture, 'board');
 mkdirSync(state, { mode: 0o700 });
 mkdirSync(board);
-let child, context, stage = 'prepare synthetic sessions';
+mkdirSync(join(fixture, 'board-2'));
+let child, second, context, stage = 'prepare synthetic sessions';
 
 function reading(sessionId, project, tokens, minutesLeft) {
   mkdirSync(project, { recursive: true });
@@ -38,12 +39,19 @@ try {
   reading(ids[1], join(fixture, 'projects', 'small-fix'), 60000, 50);
 
   stage = 'start the host with the synthetic state folder';
-  child = fork(worker, [board], { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...process.env, KFG_TEST_SMARTZONE_DIR: state } });
-  const ready = await new Promise((resolve, reject) => {
-    child.on('message', (m) => { if (m?.type === 'ready') resolve(m); });
-    child.once('exit', () => reject(new Error('host closed')));
-    setTimeout(() => reject(new Error('host start timed out')), 15000);
-  });
+  const startHost = (folder) => {
+    const host = fork(worker, [folder], { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env: { ...process.env, KFG_TEST_SMARTZONE_DIR: state } });
+    const ready = new Promise((resolve, reject) => {
+      host.on('message', (m) => { if (m?.type === 'ready') resolve(m); });
+      host.once('exit', () => reject(new Error('host closed')));
+      setTimeout(() => reject(new Error('host start timed out')), 15000);
+    });
+    return { host, ready };
+  };
+  const first = startHost(board);
+  child = first.host;
+  const ready = await first.ready;
+  const allowed = new Set([ready.origin]);
 
   stage = 'open Glance in the sandboxed browser';
   const { entry, executablePath } = browserSelection();
@@ -52,7 +60,7 @@ try {
     executablePath, chromiumSandbox: true, headless: true, serviceWorkers: 'block', viewport: { width: 1440, height: 1000 }, timeout: 15000,
   });
   let outbound = 0;
-  await context.route('**/*', (route) => (new URL(route.request().url()).origin === ready.origin ? route.continue() : (outbound++, route.abort())));
+  await context.route('**/*', (route) => (allowed.has(new URL(route.request().url()).origin) ? route.continue() : (outbound++, route.abort())));
   // A recording stand-in for the Notification API, so the journey sees exactly what would be shown, and when it asks.
   await context.addInitScript(() => {
     window.__notices = [];
@@ -152,6 +160,27 @@ try {
   assert.ok(widths.page <= widths.view, `page wider than the viewport: ${widths.page} > ${widths.view}`);
   assert.equal(widths.list, 'auto');
 
+  // Branch review H3: a token the host no longer accepts goes back to the access screen instead of polling for ever.
+  const refused = (route) => route.fulfill({ status: 401, contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: { code: 'SESSION_REQUIRED', message: 'Open the existing Glance tab or restart the host.' } }) });
+  stage = 'H3: the board auto-refresh gets 401 and the page returns to the access screen';
+  await page.route(ready.origin + '/api/board', (route) => (route.request().headers()['x-glance-check'] === 'auto' ? refused(route) : route.continue()));
+  await page.locator('#access-panel').waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('kitflint.glance.session')), null, 'the token is forgotten');
+
+  stage = 'H3: the Sessions strip gets 401 and the page returns to the access screen';
+  const other = startHost(join(fixture, 'board-2'));
+  second = other.host;
+  const readyTwo = await other.ready;
+  allowed.add(readyTwo.origin);
+  const pageTwo = await context.newPage();
+  pageTwo.on('pageerror', (e) => errors.push(e.name));
+  await pageTwo.goto(readyTwo.launchUrl, { waitUntil: 'domcontentloaded' });
+  await pageTwo.getByRole('region', { name: 'Sessions' }).getByRole('heading', { name: 'big-refactor' }).waitFor({ timeout: 8000 });
+  await pageTwo.route(readyTwo.origin + '/api/sessions', refused);
+  await pageTwo.locator('#access-panel').waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await pageTwo.evaluate(() => sessionStorage.getItem('kitflint.glance.session')), null, 'the token is forgotten');
+
   assert.deepEqual(errors, []);
   assert.equal(outbound, 0);
   console.log('sessions journey passed');
@@ -161,8 +190,9 @@ try {
   process.exitCode = 1;
 } finally {
   await context?.close().catch(() => {});
-  if (child?.connected) child.send({ type: 'stop' });
+  for (const host of [child, second]) if (host?.connected) host.send({ type: 'stop' });
   await new Promise((r) => setTimeout(r, 500));
   child?.kill();
+  second?.kill();
   rmSync(fixture, { recursive: true, force: true });
 }
