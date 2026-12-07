@@ -68,7 +68,8 @@ export function checkPrivate(path, env = process.env) {
 /** Creates the folder and its sessions/ subfolder as 0700 if missing, then runs the privacy check on both. */
 export function ensureStateFolder(env = process.env) {
   const path = stateFolder(env);
-  if (!path) return { ok: false, message: notPrivate, reason: 'no folder' };
+  // A relative path is refused before anything is created in the current folder (R078).
+  if (!path || !isAbsolute(path)) return { ok: false, message: notPrivate, reason: 'no folder' };
   for (const folder of [path, join(path, 'sessions')]) {
     try { mkdirSync(folder, { recursive: true, mode: 0o700 }); } catch { return { ok: false, message: notPrivate, reason: 'cannot create' }; }
     const result = checkPrivate(folder, env);
