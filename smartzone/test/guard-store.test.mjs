@@ -185,4 +185,9 @@ test('7.1 path rules: no absolute path, no "..", nothing outside the project, no
   assert.equal(projectPathAllowed(join(root, 'HANDOVER.md')), true);
   writeFileSync(join(root, 'src.ts'), 'export {}');
   assert.equal(projectPathAllowed(join(root, 'src.ts')), false, 'a cloned repository cannot point the request at a source file');
+  // Branch review core 7b: only the first bytes are read, however large the file; a short file is not a handover.
+  writeFileSync(join(root, 'big.md'), 'handover-id: ' + 'x'.repeat(8 * 1024 * 1024));
+  assert.equal(projectPathAllowed(join(root, 'big.md')), true);
+  writeFileSync(join(root, 'short.md'), 'handover');
+  assert.equal(projectPathAllowed(join(root, 'short.md')), false);
 });

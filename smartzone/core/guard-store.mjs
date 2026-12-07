@@ -8,6 +8,7 @@ import { sessionIdOrThrow, validHandoverId } from './ids.mjs';
 import { readJsonPrivate, writeJsonAtomic } from './atomic.mjs';
 import { newGuard, transition } from './guard.mjs';
 
+const busyCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const sub = (folder, name) => { const p = join(folder, name); mkdirSync(p, { recursive: true, mode: 0o700 }); return p; };
 
 /** True when the process is gone. `process.kill(pid, 0)` sends no signal and starts nothing. */
@@ -17,20 +18,33 @@ function gone(pid) {
 }
 
 /**
- * Takes `<dir>/<name>` exclusively with { pid, startedAt }. A stale lock (its pid gone, or a different start time
- * for the same pid) is renamed to a unique name and a fresh lock is created exclusively; whoever fails backs off.
- * Returns a release function, or undefined when the lock is held by a live owner.
+ * Takes `<dir>/<name>` exclusively with { pid, startedAt, token }. A stale lock is renamed to a unique name and a
+ * fresh lock is created exclusively; whoever fails backs off. Stale means: its pid is gone, a different start time
+ * for the same pid, older than `maxAgeMs` (a holder killed after its pid was reused), or empty and older than 2 s (an
+ * owner still writing it is never taken). Release removes the file only while it still holds our token, so it never
+ * deletes another owner's lock (branch review core 2 and 3). Returns a release function, or undefined when the lock is
+ * held by a live owner.
  */
-export function acquireLock(dir, name, { pid = process.pid, startedAt = null, isGone = gone } = {}) {
+export function acquireLock(dir, name, { pid = process.pid, startedAt = null, isGone = gone, maxAgeMs = 30000, now = Date.now } = {}) {
   const path = join(dir, name);
+  const token = randomBytes(9).toString('hex');
   const create = () => {
     const fd = openSync(path, 'wx', 0o600);
-    try { writeSync(fd, JSON.stringify({ pid, startedAt })); } finally { closeSync(fd); }
-    return () => rmSync(path, { force: true });
+    try { writeSync(fd, JSON.stringify({ pid, startedAt, token })); } finally { closeSync(fd); }
+    return () => { try { if (readJsonPrivate(path, 1024)?.token === token) rmSync(path, { force: true }); } catch { /* left for the age rule */ } };
   };
-  try { return create(); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  // On Windows a lock being removed while another process reads it is 'delete pending' for a moment, and creating it
+  // then fails with EPERM: that is a held lock, to retry, not an error.
+  try { return create(); } catch (error) {
+    if (busyCodes.has(error.code)) return undefined;
+    if (error.code !== 'EEXIST') throw error;
+  }
   const owner = readJsonPrivate(path, 1024);
-  const stale = !owner || isGone(owner.pid) || (owner.pid === pid && owner.startedAt && startedAt && owner.startedAt !== startedAt);
+  let age = 0;
+  try { age = now() - statSync(path).mtimeMs; } catch { /* gone: the rename below fails and we back off */ }
+  const stale = owner
+    ? isGone(owner.pid) || (owner.pid === pid && owner.startedAt && startedAt && owner.startedAt !== startedAt) || age > maxAgeMs
+    : age > 2000;
   if (!stale) return undefined;
   try { renameSync(path, join(dir, `.${name}.stale.${randomBytes(6).toString('hex')}`)); } catch { return undefined; }
   try { return create(); } catch { return undefined; }

@@ -5,6 +5,7 @@ import { readdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { validSessionId } from './ids.mjs';
 import { ensureStateFolder } from './state-folder.mjs';
+import { acquireLock } from './guard-store.mjs';
 import { readJsonPrivate, writeJsonAtomic } from './atomic.mjs';
 import { readLog } from './log-reader.mjs';
 import { parseStatusLine } from './statusline-input.mjs';
@@ -136,6 +137,26 @@ function prune(sessionsDir, now) {
  * each fixture's receivedAt).
  */
 export function ingest(kind, input, { env = process.env, now = new Date().toISOString() } = {}) {
+  // One writer per session record at a time, so a hook and the status line never drop each other's fields (branch
+  // review core 1). A hook waits up to 300 ms for the lock, then writes anyway (as before locks, so it never loses more);
+  // the status line does not wait, and skips its write.
+  const folder = ensureStateFolder(env);
+  if (!folder.ok || !input || typeof input !== 'object' || !validSessionId(input.session_id)) return ingestRecord(kind, input, { env, now, canWrite: true });
+  const release = lockWithin(join(folder.path, 'sessions'), `${input.session_id}.lock`, kind === 'statusline' ? 0 : 300);
+  try { return ingestRecord(kind, input, { env, now, canWrite: !!release || kind !== 'statusline' }); } finally { release?.(); }
+}
+
+const pause = new Int32Array(new SharedArrayBuffer(4));
+function lockWithin(dir, name, waitMs) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const release = acquireLock(dir, name);
+    if (release || Date.now() >= until) return release;
+    Atomics.wait(pause, 0, 0, 15);
+  }
+}
+
+function ingestRecord(kind, input, { env, now, canWrite }) {
   const folder = ensureStateFolder(env);
   if (!folder.ok) return { ok: false, message: folder.message, reason: folder.reason };
   if (!input || typeof input !== 'object' || !validSessionId(input.session_id)) return { ok: false, reason: 'refused: not a valid session id' };
@@ -189,7 +210,7 @@ export function ingest(kind, input, { env = process.env, now = new Date().toISOS
     projectHandoverAt: readProjectHandoverAt(record.projectRoot), modelWindow: statusLine?.modelWindow,
   });
   record.updatedAt = now;
-  writeJsonAtomic(sessionsDir, file, record);
+  if (canWrite) writeJsonAtomic(sessionsDir, file, record);
   if (kind === 'SessionStart') prune(sessionsDir, now);
   return { ok: true, record, folder: folder.path };
 }

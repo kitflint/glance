@@ -128,3 +128,16 @@ test('the strip shows a Codex tile with its own tool name, a word for the cache 
   assert.equal(tile.canAsk, false);
   assert.equal(tile.popup, null);
 });
+
+test('branch review core 6: offsets for 90 rollouts are saved (more than a session record holds)', (t) => {
+  const s = setup(t);
+  for (let i = 0; i < 90; i++) {
+    const sid = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const path = rollout(s, { sessionId: sid, name: `rollout-2026-11-25T22-00-00-${sid}.jsonl` });
+    utimesSync(path, now / 1000, now / 1000);
+  }
+  assert.equal(readCodex({ env: s.env, now }).ok, true);
+  const offsets = JSON.parse(readFileSync(join(s.dir, 'codex-offsets.json'), 'utf8')).files;
+  assert.equal(Object.keys(offsets).length, 90);
+  assert.ok(readFileSync(join(s.dir, 'codex-offsets.json')).length > 16 * 1024, 'over the record limit');
+});

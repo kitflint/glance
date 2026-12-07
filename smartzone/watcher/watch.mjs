@@ -146,14 +146,14 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
 
 /** One pass under `watcher.lock` (`watch --once`). Returns undefined if another watcher holds the lock. */
 export function watchOnceLocked(options) {
-  const release = acquireLock(options.folder, 'watcher.lock');
+  const release = acquireLock(options.folder, 'watcher.lock', { maxAgeMs: Infinity }); // a running watcher holds it for hours
   if (!release) return undefined;
   try { return watchOnce(options); } finally { release(); }
 }
 
 /** Runs the watcher under `watcher.lock`. Returns undefined if another watcher holds it (that one keeps running). */
 export function startWatcher(folder, options, { intervalMs = 2000, onLog = () => {} } = {}) {
-  const release = acquireLock(folder, 'watcher.lock');
+  const release = acquireLock(folder, 'watcher.lock', { maxAgeMs: Infinity });
   if (!release) return undefined;
   const timer = setInterval(() => onLog(watchOnce({ folder, ...options, now: Date.now() })), intervalMs);
   return () => { clearInterval(timer); release(); };

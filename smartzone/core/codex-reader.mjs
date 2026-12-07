@@ -12,6 +12,10 @@ import { claudeCodeProfile, loadProfiles } from './profiles.mjs';
 import { readUserSettings } from './settings.mjs';
 import { noReading } from './limits.mjs';
 
+// codex-offsets.json holds one entry for each of up to 100 rollouts, about 220 bytes each: more than a session record's
+// 16 KB limit at about 74 rollouts, so it has its own (branch review core 6).
+const offsetsLimitBytes = 256 * 1024;
+
 export const tailLimitBytes = 4 * 1024 * 1024;
 const firstLineLimit = 1024 * 1024;
 const day = 24 * 3600000;
@@ -163,7 +167,7 @@ export function readCodex({ env = process.env, codexFolder = codexSessionsFolder
   if (!folder.ok) return { ok: false, message: folder.message };
   const nowIso = new Date(now).toISOString();
   const offsetsFile = join(folder.path, 'codex-offsets.json');
-  const stored = readJsonPrivate(offsetsFile);
+  const stored = readJsonPrivate(offsetsFile, offsetsLimitBytes);
   const offsets = stored?.schema === 1 && stored.files && typeof stored.files === 'object' ? stored.files : {};
   const profiles = loadProfiles(folder.path);
   const user = readUserSettings(folder.path);
@@ -186,6 +190,6 @@ export function readCodex({ env = process.env, codexFolder = codexSessionsFolder
     next[file.path] = { offset: r.offset, size: r.size, sessionId: file.sessionId, ...(mismatch ? { mismatch: true } : {}) };
     seen.push(file.sessionId);
   }
-  writeJsonAtomic(folder.path, 'codex-offsets.json', { schema: 1, files: next });
+  writeJsonAtomic(folder.path, 'codex-offsets.json', { schema: 1, files: next }, { limit: offsetsLimitBytes });
   return { ok: true, read: seen };
 }

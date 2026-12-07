@@ -33,10 +33,13 @@ export function resolveHandoverPath(projectRoot, handoverPath) {
 /** A path set by the project's own file must not exist yet, or must already start with `handover-id:` (7.1). */
 export function projectPathAllowed(path) {
   if (!existsSync(path)) return true;
+  // Only the first 12 bytes are read, however large the file the project names (branch review core 7b).
+  let fd;
   try {
-    const head = readFileSync(path, { encoding: 'utf8', flag: 'r' }).slice(0, 12);
-    return head === 'handover-id:';
-  } catch { return false; }
+    fd = openSync(path, 'r');
+    const head = Buffer.alloc(12);
+    return readSync(fd, head, 0, 12, 0) === 12 && head.toString('utf8') === 'handover-id:';
+  } catch { return false; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
 function readNoFollow(path) {
