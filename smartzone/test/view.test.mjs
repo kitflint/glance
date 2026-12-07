@@ -9,7 +9,7 @@ import { tempState } from './helpers.mjs';
 import { ingest } from '../core/ingest.mjs';
 import { writeJsonAtomic } from '../core/atomic.mjs';
 import { requestLive } from '../core/guard-store.mjs';
-import { inFolders, requestHandover, sessionsView } from '../ui/view.mjs';
+import { inFolders, localFolder, requestHandover, sessionsView } from '../ui/view.mjs';
 
 const ids = ['aaaaaaaa-0000-4000-8000-00000000000a', 'bbbbbbbb-0000-4000-8000-00000000000b', 'cccccccc-0000-4000-8000-00000000000c', 'dddddddd-0000-4000-8000-00000000000d'];
 const now = Date.now();
@@ -169,4 +169,11 @@ test('requestHandover writes only the request file, for an existing, live sessio
   const read = setup(t, 'read');
   reading(read, ids[0], 320000, 6);
   assert.equal(requestHandover({ env: read.env, sessionId: ids[0] }).status, 409);
+});
+
+test('branch review H1: network and device folders are never resolved or matched; local ones are', () => {
+  for (const f of ['\\\\host\\share', '\\\\.\\pipe\\x', '\\\\?\\C:\\x', '//host/share', '\\/host/x', '/\\host\\x', 'relative', 'C:x', 42, null]) {
+    assert.equal(localFolder(f), false, String(f));
+  }
+  for (const f of ['C:\\Users\\me\\app', 'd:/work', '/home/me/app']) assert.equal(localFolder(f), true, f);
 });

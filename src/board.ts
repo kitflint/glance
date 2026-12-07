@@ -143,10 +143,14 @@ type Input = Record<string, unknown>;
 const projectKeys = ['name', 'goal', 'stage', 'focusTaskId', 'nextActions'];
 const projectEditKeys = [...projectKeys, 'folders'];
 
-/** GML-U10: an absolute Windows or POSIX folder path, with no control characters at all. */
+/**
+ * GML-U10: a local absolute folder path (a drive path on Windows, or a POSIX path), with no control characters. A
+ * network or device path (\\host\share, \\.\pipe, \\?\, //host) is refused: the Sessions strip resolves these folders
+ * on every poll, and resolving a network path makes Windows connect to that host (branch review H1).
+ */
 function folderPath(value: unknown, field: string): string {
   const path = text(value, field, 1, 1024);
-  const absolute = /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\]/.test(path) || path.startsWith('/');
+  const absolute = (/^[A-Za-z]:[\\/]/.test(path) || /^\/(?![\\/])/.test(path)) && !/^[\\/]{2}/.test(path);
   if (/[\u0000-\u001f]/.test(path) || !absolute) invalid(field, 'Expected an absolute folder path.');
   return path;
 }

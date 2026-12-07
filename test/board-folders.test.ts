@@ -40,12 +40,14 @@ test('a board without folders has no folders key; folders round-trip through an 
 test('relative, duplicate, control-character, too long and too many folders are refused', (t) => {
   const { saved, edit } = fixture(t);
   const code = (fields: object) => (edit(saved, fields) as Failure).error?.code;
-  for (const bad of [['relative/app'], ['app'], ['C:app'], [winFolder, winFolder], ['/a\tb'], [''], [42]]) {
+  // Branch review H1: network and device paths are refused, whatever the slash direction.
+  for (const bad of [['relative/app'], ['app'], ['C:app'], [winFolder, winFolder], ['/a\tb'], [''], [42],
+    ['\\\\server\\share\\app'], ['\\\\.\\pipe\\x'], ['\\\\?\\C:\\x'], ['//host/share'], ['\\/host/share'], ['/\\host\\share']]) {
     assert.equal(code({ folders: bad }), 'INVALID_INPUT', JSON.stringify(bad));
   }
   assert.equal(code({ folders: ['/' + 'x'.repeat(1024)] }), 'LIMIT_REACHED');
   assert.equal(code({ folders: Array.from({ length: 21 }, (_, i) => '/p' + i) }), 'LIMIT_REACHED');
-  assert.equal(code({ folders: ['\\\\server\\share\\app'] }), undefined, 'a network share path is absolute');
+  assert.equal(code({ folders: ['D:/work/app', '/home/me/app'] }), undefined, 'local drive and POSIX paths are kept');
 });
 
 test('a private backup keeps the folders; the public report never carries them', (t) => {

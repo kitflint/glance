@@ -108,6 +108,16 @@ export function inFolders(root, folders, platform = process.platform) {
   return folders.some((f) => { const d = norm(f); return !!d && (r === d || r.startsWith(d + '/')); });
 }
 
+/**
+ * True for a local absolute folder (a drive path, or a POSIX path), never a network or device path (\\host\share,
+ * \\.\pipe, \\?\, //host). Only these are resolved, so a board written before the board check, or a tampered one, is
+ * safe too (branch review H1).
+ */
+export function localFolder(f) {
+  return typeof f === 'string' && f.length <= 1024 && !/[\u0000-\u001f]/.test(f) && !/^[\\/]{2}/.test(f)
+    && (/^[A-Za-z]:[\\/]/.test(f) || /^\/(?![\\/])/.test(f));
+}
+
 /** Every visible session, this board's live ones first, then most urgent; quiet and ended ones last. Only the yes or no
  * of a folder match leaves this function, never a folder path (GML-U10). */
 export function sessionsView({ env = process.env, now = Date.now(), boardFolders = [] } = {}) {
@@ -118,7 +128,8 @@ export function sessionsView({ env = process.env, now = Date.now(), boardFolders
   const profiles = loadProfiles(r.folder);
   // Session roots are stored as real paths (ingest), so a board folder typed as an 8.3 short name, through a junction
   // or in another case is resolved the same way before comparing; a folder that cannot be resolved is kept as typed.
-  const folders = (Array.isArray(boardFolders) ? boardFolders : []).map((f) => { try { return realpathSync.native(f); } catch { return f; } });
+  // Only local folders are resolved: resolving a network or device path would reach out on every poll (branch review H1).
+  const folders = (Array.isArray(boardFolders) ? boardFolders : []).filter(localFolder).map((f) => { try { return realpathSync.native(f); } catch { return f; } });
   const tiles = [];
   for (const name of readdirSync(join(r.folder, 'sessions'))) {
     const id = name.endsWith('.json') ? name.slice(0, -5) : '';
