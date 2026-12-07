@@ -3,7 +3,7 @@
 // and the hook command itself. Temporary folders only; never the person's settings, a terminal or the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
@@ -190,4 +190,23 @@ test('the hook command reads UTF-8 bytes, prints at most one JSON object and alw
   const bad = spawnSync(process.execPath, [bin], { input: Buffer.from([0xff, 0xfe, 0x7b]), env, windowsHide: true });
   assert.equal(bad.status, 0);
   assert.equal(bad.stdout.toString(), '');
+});
+
+test('GML-S06 criterion 1: the hook command ends itself inside its budget when its input never ends, and ignores input over 1 MB', async (t) => {
+  const s = setup(t);
+  const bin = join(import.meta.dirname, '..', 'bin', 'hook.mjs');
+  const env = { ...process.env, ...s.env };
+  // stdin is left open with half an object: without its 1.8 s guard the command would wait for ever.
+  const result = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [bin], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    const cap = setTimeout(() => child.kill('SIGKILL'), 30000); // only if the guard failed
+    child.on('exit', (code, signal) => { clearTimeout(cap); resolve({ code, signal, out }); });
+    child.stdin.write('{"session_id":"' + A + '","hook_event_name":"Stop"');
+  });
+  assert.deepEqual(result, { code: 0, signal: null, out: '' }, 'ended by its own guard, with no output');
+  const big = spawnSync(process.execPath, [bin], { input: Buffer.alloc(1024 * 1024 + 10, 0x20), env, windowsHide: true, timeout: 30000 });
+  assert.equal(big.status, 0);
+  assert.equal(big.stdout.toString(), '');
 });
