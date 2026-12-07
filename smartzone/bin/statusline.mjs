@@ -4,7 +4,7 @@
 // command (from the newest byte-exact settings backup in the state folder, contract 6.2) runs with the same input,
 // and its first line is shown beside ours (S03 criterion 4). This file, not the core, is the one place that may start
 // a process, and only that command.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, win32 } from 'node:path';
@@ -80,7 +80,12 @@ function runPrevious(command, raw, cwd) {
     let out = '';
     let done = false;
     const finish = (value) => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
-    const timer = setTimeout(() => { endTree(child.pid, windows); finish(undefined); }, previousTimeoutMs);
+    const timer = setTimeout(() => {
+      finish(undefined);
+      endTree(child.pid, windows);
+      // Its pipes are let go, so a process taskkill missed cannot keep the status line running (R078 review).
+      child.stdout.destroy(); child.stdin.destroy(); child.unref();
+    }, previousTimeoutMs);
     child.on('error', () => finish(undefined));
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => { if (out.length < previousOutputLimit) out += chunk; });
@@ -93,8 +98,10 @@ function runPrevious(command, raw, cwd) {
 function endTree(pid, windows) {
   if (!pid) return;
   if (windows) {
-    const taskkill = win32.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'taskkill.exe');
-    try { spawnSync(taskkill, ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore', timeout: 3000 }); } catch { /* best effort */ }
+    // Never a path relative to the current folder; started and not waited for, so a slow taskkill is not itself cut short.
+    const root = process.env.SystemRoot && win32.isAbsolute(process.env.SystemRoot) ? process.env.SystemRoot : 'C:\\Windows';
+    const taskkill = win32.join(root, 'System32', 'taskkill.exe');
+    try { spawn(taskkill, ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* best effort */ }
     return;
   }
   try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }

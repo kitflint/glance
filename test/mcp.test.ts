@@ -21,6 +21,9 @@ import { createBoundedStdioTransport } from '../src/mcp-main.ts';
 const entry = fileURLToPath(new URL('../src/mcp-main.ts', import.meta.url));
 const protocol = '2026-07-28';
 const waitMs = 5_000;
+// R078 review: before its first reply the child is still starting Node, which can take 10 s on a loaded machine. That
+// wait is not the behaviour under test, so it gets its own allowance; every later reply keeps the 5 s limit.
+const startupMs = 30_000;
 // GML-21: one budget for the whole file, a hang guard, as in mcp-write (GML-15); 60 s ran out under load.
 const fileDeadline = AbortSignal.timeout(120_000);
 const notExposed = 'NOT_EXPOSED_BY_PUBLIC_API';
@@ -36,10 +39,10 @@ let childClosureKnown = true;
 
 class InPlaceStdio extends StdioClientTransport {}
 
-function within<T>(promise: Promise<T>, description: string): Promise<T> {
+function within<T>(promise: Promise<T>, description: string, ms = waitMs): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(description + ' exceeded five seconds.')), waitMs);
+    timer = setTimeout(() => reject(new Error(`${description} exceeded ${ms / 1000} seconds.`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -190,13 +193,13 @@ async function withClient(fixture: Fixture, exercise: (client: Client, call: Cal
   stderrStream.on('end', () => { stderrEof = true; });
 
   const client = new Client({ name: 'glance-library-test', version: '0.1.0' }, {
-    versionNegotiation: { mode: { pin: protocol }, probe: { timeoutMs: waitMs, maxRetries: 0 } },
+    versionNegotiation: { mode: { pin: protocol }, probe: { timeoutMs: startupMs, maxRetries: 0 } },
   });
-  async function observed<T>(operation: string, args: Log, use: () => Promise<T>): Promise<T> {
+  async function observed<T>(operation: string, args: Log, use: () => Promise<T>, ms = waitMs): Promise<T> {
     const record: Log = { operation, args };
     operations.push(record);
     try {
-      const result = await within(use(), operation);
+      const result = await within(use(), operation, ms);
       record.result = result;
       return result;
     } catch (error) {
@@ -207,7 +210,7 @@ async function withClient(fixture: Fixture, exercise: (client: Client, call: Cal
 
   childClosureKnown = false;
   try {
-    await observed('connect', { version: protocol }, () => client.connect(transport, { timeout: waitMs }));
+    await observed('connect', { version: protocol }, () => client.connect(transport, { timeout: startupMs }), startupMs);
     established = true;
     metadata = {
       era: client.getProtocolEra(), version: client.getNegotiatedProtocolVersion(),
@@ -279,7 +282,7 @@ async function sdkRefusal(use: () => Promise<CallToolResult>) {
   try { result = await use(); }
   catch (error) {
     assert(error instanceof Error);
-    assert(!/exceeded five seconds|timed?\s*out|connection closed/i.test(error.message), error.message);
+    assert(!/exceeded (five|\d+) seconds|timed?\s*out|connection closed/i.test(error.message), error.message);
     return;
   }
   assert.equal(result.isError, true);
@@ -461,7 +464,7 @@ async function withRaw(fixture: Fixture, exercise: (raw: Raw) => Promise<void>) 
     end: () => { child.stdin.end(); },
     pauseOutput: () => { child.stdout.pause(); },
     async response(id, allowClose = false) {
-      const deadline = performance.now() + waitMs;
+      const deadline = performance.now() + (messages.length ? waitMs : startupMs);
       for (;;) {
         const result = messages.find((item) => item?.id === id);
         if (result) return result;
@@ -470,7 +473,7 @@ async function withRaw(fixture: Fixture, exercise: (raw: Raw) => Promise<void>) 
         await delay(10);
       }
     },
-    exit: () => within(exited.promise, 'Ordinary child exit'),
+    exit: () => within(exited.promise, 'Ordinary child exit', messages.length ? waitMs : startupMs),
     stderrText: () => readFileSync(stderrPath, 'utf8'),
     events,
   };

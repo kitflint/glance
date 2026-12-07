@@ -103,13 +103,16 @@ test("branch review: a reading SmartZone cannot use never blanks the line, and t
 // carry a random packet size as a marker, and a process query counts them afterwards.
 const marker = 1000 + Math.floor(Math.random() * 8000);
 const slowTree = (pidFile) => process.platform === 'win32'
-  ? `start "" /b ping -n 60 -l ${marker} 127.0.0.1 >NUL & ping -n 60 -l ${marker} 127.0.0.1 >NUL`
+  ? `start "" /b ping -n 60 -l ${marker} 127.0.0.1 >NUL & echo started> "${pidFile}" & ping -n 60 -l ${marker} 127.0.0.1 >NUL`
   : `sleep 60 & echo $! > '${pidFile}'; sleep 60`;
 function leftOver(pidFile) {
   if (process.platform === 'win32') {
     const q = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       `@(Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${marker} %'").Count`], { encoding: 'utf8', timeout: 60000 });
-    return Number(q.stdout.trim());
+    // A failed or empty query is not a count of 0 (R078 review): it fails the test instead of passing it.
+    const text = (q.stdout ?? '').trim();
+    if (q.status !== 0 || !/^\d+$/.test(text)) throw new Error(`process query failed (status ${q.status})`);
+    return Number(text);
   }
   const pid = Number(readFileSync(pidFile, 'utf8'));
   try { process.kill(pid, 0); return 1; } catch { return 0; }
@@ -133,10 +136,17 @@ test('R076 C7: a previous command past its time limit is ended with every proces
   const r = run({ ...env, CLAUDE_CONFIG_DIR: config, SMARTZONE_PREVIOUS_TIMEOUT_MS: '3000' }, input(dir));
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /│/, 'nothing shown from a command that ran out of time');
-  if (process.platform !== 'win32') assert.ok(existsSync(pidFile), 'the background process started');
+  assert.ok(existsSync(pidFile), 'the slow command got as far as starting its second process');
   let left = leftOver(pidFile);
   for (const until = Date.now() + 5000; left && Date.now() < until; left = leftOver(pidFile)) await new Promise((res) => setTimeout(res, 200));
   assert.equal(left, 0, 'no process of the slow command is left');
+});
+
+test('R078 review: the status line never runs taskkill from a path relative to the current folder', () => {
+  const src = readFileSync(fileURLToPath(new URL('../bin/statusline.mjs', import.meta.url)), 'utf8');
+  assert.equal(src.includes("'C:\\Windows'"), false, 'a single backslash would make C:Windows, a drive-relative path');
+  assert.ok(src.includes("'C:\\\\Windows'"));
+  assert.match(src, /win32\.isAbsolute\(process\.env\.SystemRoot\)/, 'a relative SystemRoot is not used either');
 });
 
 test("SmartZone's own command in the backup is not run again", (t) => {

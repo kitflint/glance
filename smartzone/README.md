@@ -43,7 +43,7 @@ npm run test:smartzone
   handover with both costs. In a project listed in `holdColdResume`, the first prompt to a cold, large session is held
   once with M7; pressing Enter again sends it. SmartZone never sends a message to keep a cache warm.
 - **Codex (reader only).** The `smartzone` meter reads recent Codex rollouts read-only, from the end, and records
-  only token counts, the window, the model and the folder. Codex's cache shows Likely warm, May be cold or Likely
+  only token counts, the window, the model, the folder, the session id and the Codex version. Codex's cache shows Likely warm, May be cold or Likely
   cold, never a minute clock; Codex sessions get no guard. Set `CODEX_HOME` if Codex keeps its files elsewhere.
 - **The guard** stays read-only until the level is Handover, and then asks: it never types into a terminal. Auto mode
   needs the watcher and a verified terminal driver: tmux, on Linux. The hc and herdr drivers are not used until their
@@ -54,7 +54,8 @@ npm run test:smartzone
 ## Linux
 
 - **State folder:** `$XDG_STATE_HOME/kitflint-smartzone`, or `~/.local/state/kitflint-smartzone`. It must be a real
-  folder you own, mode 0700, with files 0600; anything else is refused with "State folder is not private".
+  folder you own, mode 0700, with files 0600; a folder that is not is refused with "State folder is not private", and
+  a single file that is not is ignored.
 - **Typing `/clear` automatically** needs the watcher (`smartzone watch`) and a terminal driver. On Linux that is tmux:
   start Claude Code inside tmux so its hooks see `TMUX_PANE`. Without a driver, SmartZone saves the handover and the
   status line and strip say "type /clear"; the person types it.

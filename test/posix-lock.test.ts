@@ -74,7 +74,7 @@ test('L04 the lock survives lstat checks and a failed second attempt in the hold
   first.close();
 });
 
-test('L05 a killed holder leaves nothing that blocks the next start', { skip }, async (t) => {
+test('L05 a killed holder leaves nothing that blocks the next start', { skip, timeout: 30_000 }, async (t) => {
   const directory = sandbox(t);
   // GML-16: the holder keeps its lock reachable. An unused module-level binding can be collected, and collecting the
   // lock closes its SQLite handle and drops the lock while the holder still runs (L05 failed 9 of 10 runs in Docker).
@@ -84,7 +84,11 @@ globalThis.keepLock = r;
 process.stdout.write(typeof r === 'object' ? 'held\\n' : r + '\\n'); setInterval(() => {}, 1000);`;
   const holder = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(() => { holder.kill('SIGKILL'); });
-  const first = await new Promise<string>((resolve) => holder.stdout.once('data', (d) => resolve(String(d).trim())));
+  // A holder that exits before writing fails the test instead of hanging it (R078 review).
+  const first = await new Promise<string>((resolve, reject) => {
+    holder.stdout.once('data', (d) => resolve(String(d).trim()));
+    holder.once('exit', (code) => reject(new Error(`the holder exited first (${code})`)));
+  });
   assert.equal(first, 'held');
   assert.equal(acquirePosixLock(directory, name), 'busy');
   const exited = new Promise((resolve) => holder.once('exit', resolve));

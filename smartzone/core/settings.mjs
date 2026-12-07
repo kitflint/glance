@@ -49,6 +49,15 @@ function readProjectFile(projectRoot) {
   }
 }
 
+/**
+ * A handover path a project file may set: segments of letters, digits, dot, dash and underscore, separated by `/`, at
+ * most 100 characters, with no `.` or `..` segment and no `.git` or `.claude` folder (any case).
+ */
+export function projectPathOk(path) {
+  if (typeof path !== 'string' || path.length > 100 || !/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(path)) return false;
+  return path.split('/').every((part) => part !== '.' && part !== '..' && !['.git', '.claude'].includes(part.toLowerCase()));
+}
+
 const projectFields = new Set(['schema', 'mode', 'handoverPath', 'requiredHeadings', 'minHandoverBytes', 'lines']);
 
 /**
@@ -66,12 +75,14 @@ export function readProjectSettings(projectRoot) {
     if (raw.mode === 'off' || raw.mode === 'ask') out.mode = raw.mode;
     else out.bad.push(raw.mode === 'auto' ? 'mode "auto" is ignored in a project file' : 'mode');
   }
+  // The project file comes from the repository, and these two values are shown to Claude inside SmartZone's own
+  // messages. So they must look like a plain path and plain headings, never a sentence (R078 review).
   if (raw.handoverPath !== undefined) {
-    if (typeof raw.handoverPath === 'string') out.handoverPath = raw.handoverPath; else out.bad.push('handoverPath');
+    if (projectPathOk(raw.handoverPath)) out.handoverPath = raw.handoverPath; else out.bad.push('handoverPath');
   }
   if (raw.requiredHeadings !== undefined) {
     const ok = Array.isArray(raw.requiredHeadings) && raw.requiredHeadings.length > 0 && raw.requiredHeadings.length <= 20
-      && raw.requiredHeadings.every((h) => typeof h === 'string' && /^[\p{L}\p{N} ,'()&/-]{1,80}$/u.test(h));
+      && raw.requiredHeadings.every((h) => typeof h === 'string' && /^[\p{L}\p{N} ]{1,40}$/u.test(h));
     if (ok) out.requiredHeadings = raw.requiredHeadings; else out.bad.push('requiredHeadings');
   }
   if (raw.minHandoverBytes !== undefined) {

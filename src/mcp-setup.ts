@@ -13,7 +13,8 @@ const supportedNode = 'v24.22.1';
 function quote(value: string, windows: boolean): string | undefined {
   // Windows: backslashes just before the closing quote are doubled, or the last one would escape the quote and the
   // rest of the line (--allow-writes) would become part of the path (branch review H2).
-  if (windows) return value.includes('"') ? undefined : '"' + value.replace(/(\\+)$/, '$1$1') + '"';
+  // PowerShell still expands $ and backticks inside double quotes, and cmd expands %, so those are refused too (R078 review).
+  if (windows) return /["$`%]/.test(value) ? undefined : '"' + value.replace(/(\\+)$/, '$1$1') + '"';
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
@@ -25,7 +26,7 @@ export function setupText({ execPath, script, root, allowWrites, windows }: Setu
   }
   const parts = [execPath, script, root].map((value) => quote(value, windows));
   if (parts.some((part) => part === undefined)) {
-    return { ok: false, message: 'A path contains a double quote, which cannot be quoted safely on Windows. Use a folder without one.' };
+    return { ok: false, message: 'A path contains a double quote, $, ` or %, which cannot be quoted safely on Windows. Use a folder without one.' };
   }
   const [node, main, board] = parts as string[];
   const args = [script, '--root', root, ...(allowWrites ? ['--allow-writes'] : [])];

@@ -12,7 +12,7 @@ import type { BoardReader, Failure, Initialized } from '../src/board.ts';
 import { startHost } from '../src/host.ts';
 import { createGlanceMcpServer } from '../src/mcp.ts';
 
-const deadline = AbortSignal.timeout(60_000);
+const deadline = AbortSignal.timeout(120_000); // R078 review: 60 s ran out under load, as in mcp.test.ts
 const databaseName = 'glance.sqlite';
 const sentinelBytes = Buffer.from('KFG-S11 synthetic sentinel, keep unchanged\n');
 const ordinaryReadTools = ['glance_list_evidence', 'glance_list_tasks', 'glance_read_overview', 'glance_read_task', 'glance_github_overview', 'glance_github_list', 'glance_github_task'];

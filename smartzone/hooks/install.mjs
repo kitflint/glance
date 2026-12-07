@@ -6,7 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
+import { readJsonPrivate, readPrivateBytes, writeJsonAtomic } from '../core/atomic.mjs';
 import { hookKinds } from './handle.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,11 +33,19 @@ function linkProblem(settingsPath) {
 /** Node must be an absolute path to a real file that a hook can start without a shell lookup (GML-S01 fact 8). */
 export function nodeProblem(nodePath) {
   if (typeof nodePath !== 'string' || !isAbsolute(nodePath)) return 'SmartZone needs the full path to Node, and was not given one.';
-  if (/["\r\n]/.test(nodePath)) return 'The path to Node contains a character SmartZone cannot put in a command safely.';
+  if (unsafeInCommand(nodePath)) return 'The path to Node contains a character SmartZone cannot put in a command safely.';
   try { if (!statSync(nodePath).isFile()) throw new Error(); } catch {
     return `SmartZone could not find Node at ${nodePath}. Install Node, then run the install again with that Node.`;
   }
   return undefined;
+}
+
+/**
+ * Claude Code runs these commands through a shell, which still expands $, backticks and (cmd) % and ! inside double
+ * quotes; a backslash is a path separator only on Windows (R078 review).
+ */
+function unsafeInCommand(path) {
+  return /["\r\n$`%!]/.test(path) || (process.platform !== 'win32' && path.includes('\\'));
 }
 
 const quote = (p) => `"${p}"`;
@@ -94,7 +102,10 @@ function setLevel(folder, level) {
  */
 export function install({ settingsPath, folder, level = 'read', nodePath = process.execPath, dryRun = false, now = Date.now() }) {
   if (!['read', 'handover'].includes(level)) return { ok: false, message: 'Install supports the levels "read" and "handover". Auto comes with the watcher.' };
-  const problem = nodeProblem(nodePath) ?? linkProblem(settingsPath);
+  const scripts = [hookScript, statusLineScript].some(unsafeInCommand)
+    ? 'SmartZone is in a folder whose path contains a character it cannot put in a command safely. Move it to a plain folder and install again.'
+    : undefined;
+  const problem = nodeProblem(nodePath) ?? scripts ?? linkProblem(settingsPath);
   if (problem) return { ok: false, message: problem };
   const exists = existsSync(settingsPath);
   const bytes = exists ? readFileSync(settingsPath) : null;
@@ -134,8 +145,10 @@ export function uninstall({ settingsPath, folder, dryRun = false }) {
     return { ok: false, message: 'Your settings changed after SmartZone was installed, so uninstall changed nothing. Remove the SmartZone statusLine and hook entries by hand; your old settings are kept in the SmartZone state folder.' };
   }
   if (record.existed) {
-    const original = readFileSync(join(backups, record.backup));
-    if (sha(original) !== record.beforeSha256) return { ok: false, message: 'The saved copy of your old settings does not match its checksum, so uninstall changed nothing.' };
+    // Only the backup this install record's own name points to, read as a private file (R078 review).
+    const original = record.backup === newest.replace(/^install-/, 'settings-')
+      ? readPrivateBytes(join(backups, record.backup), 4 * 1024 * 1024) : undefined;
+    if (!original || sha(original) !== record.beforeSha256) return { ok: false, message: 'The saved copy of your old settings does not match its checksum, so uninstall changed nothing.' };
     if (dryRun) return { ok: true, message: 'Dry run: uninstall would put your old settings back byte for byte. Nothing was changed.' };
     writeAtomicBytes(settingsPath, original);
   } else {

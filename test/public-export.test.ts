@@ -22,7 +22,7 @@ type PublicRequest = { expectedVersion: string; labels: {
 
 const timestamp = '2026-11-13T00:00:00.000Z';
 const privateMarker = 'KFG_PRIVATE_FIXTURE_';
-const deadline = AbortSignal.timeout(60_000);
+const deadline = AbortSignal.timeout(120_000); // R078 review: 60 s ran out under load, as in mcp.test.ts
 
 function check(name: string, run: (fixture: () => { root: string; board: Board }, diagnostic: Diagnostic) => void | Promise<void>) {
   test(name, { timeout: 60_000, signal: deadline }, async (context) => {

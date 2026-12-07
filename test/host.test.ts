@@ -17,7 +17,7 @@ type Host = Awaited<ReturnType<typeof startHost>>;
 type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer };
 type Fixture = { root: string; open: () => Promise<Host> };
 type Headers = Record<string, string>;
-const fileDeadline = AbortSignal.timeout(60_000);
+const fileDeadline = AbortSignal.timeout(120_000); // R078 review: 60 s ran out under load, as in mcp.test.ts
 
 function exchange(origin: string, path: string, options: {
   method?: string; headers?: Headers; chunks?: string[]; body?: unknown;
@@ -231,8 +231,11 @@ hostTest('partial headers count toward the socket cap and release on close', asy
     const overflow = ownedSocket(host.origin, t.signal);
     try {
       await overflow.connected;
+      // Closed by the cap at once, not by the 5 s idle timeout that would also close it (R078 review).
+      const started = performance.now();
       await overflow.closed;
       t.signal.throwIfAborted();
+      assert.ok(performance.now() - started < 2500, `closed after ${Math.round(performance.now() - started)} ms`);
     } finally {
       overflow.socket.destroy();
     }

@@ -131,3 +131,13 @@ test('branch review H5: an unreadable sessions folder gets its own message, not 
   assert.equal(r.body.error.message, 'The AI sessions could not be read.');
   assert.equal((await call(host.origin, '/api/board', { headers: auth })).status, 200, 'the board still works');
 });
+
+test('R078 review: a handover request that cannot be saved gets its own message, not the uncertain board write one', async (t) => {
+  const { host, auth, state } = await fixture(t);
+  writeFileSync(join(state, 'requests'), 'not a folder', { mode: 0o600 });
+  const r = await call(host.origin, `/api/sessions/${sessionId}/request`, { method: 'POST', headers: { ...auth, Origin: host.origin }, body: { kind: 'handover' } });
+  assert.equal(r.status, 500);
+  assert.equal(r.body.error.code, 'SESSIONS_UNAVAILABLE');
+  assert.equal(r.body.error.message, 'The handover request could not be saved.');
+  assert.equal((await call(host.origin, '/api/board', { headers: auth })).status, 200, 'the board still works');
+});

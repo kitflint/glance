@@ -83,7 +83,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * The 10.5 checks in order. Returns { ok: true, sha256, copy } or { ok: false, check } with a check from the fixed M2
  * list, or { wait: true } while background tasks or crons are missing or listed (open point 2 of the S05 design).
- * The copy and its SHA-256 are saved before the git checks, so a verified handover always has a copy.
+ * The copy is saved before the git checks, so a verified handover always has a copy; its SHA-256 file after them.
  */
 export function verifyHandover({
   folder, projectRoot, handoverPath, handoverId, requestedAt, minBytes = 400,

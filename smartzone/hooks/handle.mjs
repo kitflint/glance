@@ -11,7 +11,7 @@ import { readJsonPrivate } from '../core/atomic.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { effectiveMode, needsVerification, usageEvent } from '../core/guard.mjs';
 import {
-  applyEvent, claim, listGuards, readGuard, requestLive, withdrawOldClaims,
+  applyEvent, claim, flushOutbox, listGuards, readGuard, requestLive, withdrawOldClaims,
 } from '../core/guard-store.mjs';
 import { defaultHeadings, projectPathAllowed, resolveHandoverPath, verifyHandover } from '../core/verify.mjs';
 import { validSessionId } from '../core/ids.mjs';
@@ -133,6 +133,8 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
     });
     if (candidates.length === 1) {
       const old = candidates[0];
+      // A claim the old session's killed run saved but did not write is written first (R078 review).
+      flushOutbox(folder, old.sessionId);
       const claimOk = !old.unverified && claim(folder, old.handoverId);
       apply(old.sessionId, { type: 'linkedStart', at, newSessionId: sid, claimOk });
     }

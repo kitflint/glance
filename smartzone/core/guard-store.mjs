@@ -92,24 +92,36 @@ export function lockWithin(dir, name, waitMs) {
 const sideKinds = new Set(['consumeRequest', 'markOldEnded', 'writeClaim', 'withdrawClaim']);
 const outboxLimit = 16;
 
-/** Only the four kinds, each with a checked id and a time; at most 16. Anything else in a tampered file is dropped. */
+const tenYearsMs = 10 * 365 * 24 * 3600 * 1000;
+
+/**
+ * Only the four kinds, each with a checked id and a usable time (one more than 10 years away counts as now). A repeat
+ * of the same kind and id keeps only its latest place, and only the newest 16 are kept (R078 review). Anything else in
+ * a tampered file is dropped.
+ */
 function cleanOutbox(list) {
   if (!Array.isArray(list)) return [];
-  const out = [];
-  for (const a of list.slice(0, outboxLimit)) {
+  const byKey = new Map();
+  for (const a of list.slice(-4 * outboxLimit)) {
     if (!a || typeof a !== 'object' || !sideKinds.has(a.kind)) continue;
-    const at = Number.isFinite(a.at) ? a.at : Date.now();
-    if (a.kind === 'consumeRequest') out.push({ kind: a.kind, at });
-    else if (a.kind === 'markOldEnded') { if (validSessionId(a.sessionId)) out.push({ kind: a.kind, sessionId: a.sessionId, at }); }
-    else if (validHandoverId(a.id)) out.push({ kind: a.kind, id: a.id, at });
+    const now = Date.now();
+    const at = Number.isFinite(a.at) && Math.abs(a.at - now) < tenYearsMs ? a.at : now;
+    let entry;
+    if (a.kind === 'consumeRequest') entry = { kind: a.kind, at };
+    else if (a.kind === 'markOldEnded') { if (validSessionId(a.sessionId)) entry = { kind: a.kind, sessionId: a.sessionId, at }; }
+    else if (validHandoverId(a.id)) entry = { kind: a.kind, id: a.id, at };
+    if (!entry) continue;
+    const key = `${entry.kind}:${entry.id ?? entry.sessionId ?? ''}`;
+    byKey.delete(key);
+    byKey.set(key, entry);
   }
-  return out;
+  return [...byKey.values()].slice(-outboxLimit);
 }
 
 /** Carries out one side effect for the guard of `guardId`. Returns false when it failed and must be tried again. */
 function performSide(folder, guardId, a) {
   try {
-    if (a.kind === 'consumeRequest') consumeRequest(folder, guardId);
+    if (a.kind === 'consumeRequest') consumeRequest(folder, guardId, a.at);
     else if (a.kind === 'withdrawClaim') withdrawClaim(folder, a.id);
     else if (a.kind === 'markOldEnded') markEnded(folder, a.sessionId, a.at);
     else if (a.kind === 'writeClaim') {
@@ -170,7 +182,7 @@ export function applyEvent(folder, sessionId, event, ctx, { hooks = {}, lockOwne
     const onDisk = readGuard(folder, id);
     if ((onDisk?.rev ?? 0) !== current.rev) return { ok: false, reason: 'changed underneath' };
     result.guard.rev = current.rev + 1;
-    const saved = [...left, ...cleanOutbox(side)];
+    const saved = cleanOutbox([...left, ...side]);
     writeJsonAtomic(guardDir, `${id}.json`, saved.length ? { ...result.guard, outbox: saved } : result.guard, { hooks });
     appendJournal(folder, result.journal);
     if (saved.length) {
@@ -181,6 +193,28 @@ export function applyEvent(folder, sessionId, event, ctx, { hooks = {}, lockOwne
       writeJsonAtomic(guardDir, `${id}.json`, failed.length ? { ...result.guard, outbox: failed } : result.guard, { hooks });
     }
     return { ok: true, ...result };
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Replays a guard's saved side effects under its lock, with no event and no transition (R078 review). The link after
+ * /clear calls it before it takes the claim, in case the run that should have written the claim was killed. Returns
+ * false only when the guard is locked.
+ */
+export function flushOutbox(folder, sessionId) {
+  const guardDir = sub(folder, 'guard');
+  const id = sessionIdOrThrow(sessionId);
+  const release = acquireLock(guardDir, `${id}.lock`);
+  if (!release) return false;
+  try {
+    const stored = readGuard(folder, id);
+    if (!stored || !('outbox' in stored)) return true;
+    const left = cleanOutbox(stored.outbox).filter((a) => !performSide(folder, id, a));
+    const { outbox, ...guard } = stored;
+    writeJsonAtomic(guardDir, `${id}.json`, left.length ? { ...guard, outbox: left } : guard);
+    return true;
   } finally {
     release();
   }
@@ -237,8 +271,14 @@ export function requestLive(folder, sessionId, at) {
   return r?.schema === 1 && typeof r.at === 'number' && at - r.at >= 0 && at - r.at < requestLifeMs;
 }
 
-export function consumeRequest(folder, sessionId) {
-  rmSync(join(sub(folder, 'requests'), `${sessionIdOrThrow(sessionId)}.json`), { force: true });
+/** Removes the session's request. With `upTo`, a request made later than that is kept (a replay, R078 review). */
+export function consumeRequest(folder, sessionId, upTo) {
+  const file = join(sub(folder, 'requests'), `${sessionIdOrThrow(sessionId)}.json`);
+  if (Number.isFinite(upTo)) {
+    const r = readJsonPrivate(file, 1024);
+    if (r?.schema === 1 && typeof r.at === 'number' && r.at > upTo) return;
+  }
+  rmSync(file, { force: true });
 }
 
 /** Every guard in the folder, for linking across /clear (10.7) and finding a resumed handover's old session. */

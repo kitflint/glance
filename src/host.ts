@@ -436,7 +436,12 @@ export async function startHost(root: string, options?: {
         reject(400, 'INVALID_INPUT', 'Send only {"kind":"handover"}.');
         return;
       }
-      const result = requestHandover({ env: smartzoneEnv, sessionId: sessionRequest[1] });
+      // A SmartZone file that cannot be written says nothing about the board (R078 review, as H5 for the read).
+      let result;
+      try { result = requestHandover({ env: smartzoneEnv, sessionId: sessionRequest[1] }); } catch {
+        refuse(res, 500, 'SESSIONS_UNAVAILABLE', 'The handover request could not be saved.');
+        return;
+      }
       reply(res, result.ok ? 200 : result.status, result);
       return;
     }

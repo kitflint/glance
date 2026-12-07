@@ -48,6 +48,16 @@ export function readingFromLine(line) {
 }
 
 /**
+ * A line Claude Code writes itself after an API error or an interrupt: model `<synthetic>`, or no tokens at all. It is
+ * not a reading, so the search goes on to the reply before it (R078 review; unknown is never zero).
+ */
+function synthetic(line) {
+  const u = line.message.usage;
+  return line.message.model === '<synthetic>'
+    || (u.input_tokens === 0 && u.cache_creation_input_tokens === 0 && u.cache_read_input_tokens === 0);
+}
+
+/**
  * The newest main-chain reading in the log: the last `assistant` line that is not a sidechain and has usage. A compact
  * boundary after it means there is no current reading (3.3). Returns undefined when the log cannot be read at all.
  */
@@ -62,9 +72,10 @@ export function readLog(path, { limit = tailLimitBytes } = {}) {
       try { line = JSON.parse(lines[n]); } catch { continue; }
       if (!line || typeof line !== 'object') continue;
       if (line.type === 'system' && line.subtype === 'compact_boundary') {
-        return { known: false, reason: 'compacted', at: typeof line.timestamp === 'string' ? new Date(line.timestamp).toISOString() : undefined };
+        const at = typeof line.timestamp === 'string' && Number.isFinite(Date.parse(line.timestamp)) ? new Date(line.timestamp).toISOString() : undefined;
+        return { known: false, reason: 'compacted', at };
       }
-      if (line.type === 'assistant' && line.isSidechain !== true && line.message?.usage) return readingFromLine(line);
+      if (line.type === 'assistant' && line.isSidechain !== true && line.message?.usage && !synthetic(line)) return readingFromLine(line);
     }
     if (tail.whole) break;
   }

@@ -182,6 +182,8 @@ function ingestRecord(kind, input, { env, now, canWrite }) {
   switch (kind) {
     case 'statusline': statusLine = applyStatusLine(record, input, now); break;
     case 'SessionStart':
+      // A resumed session is live again: an earlier SessionEnd no longer marks it ended (R078 review).
+      if (input.source === 'resume' || input.source === 'startup') record.ended = null;
       if (typeof input.model === 'string' && /^claude-/.test(input.model)) record.model ??= input.model;
       if (input.prompt_cache_likely_expired === true) markCold(record, 'Claude Code says the cache has likely expired');
       break;

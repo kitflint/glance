@@ -206,7 +206,24 @@ test('GML-S06 criterion 1: the hook command ends itself inside its budget when i
     child.stdin.write('{"session_id":"' + A + '","hook_event_name":"Stop"');
   });
   assert.deepEqual(result, { code: 0, signal: null, out: '' }, 'ended by its own guard, with no output');
-  const big = spawnSync(process.execPath, [bin], { input: Buffer.alloc(1024 * 1024 + 10, 0x20), env, windowsHide: true, timeout: 30000 });
+  // A valid event that writes a session record; padded past 1 MB it must be ignored (R078 review: spaces alone fail to parse anyway).
+  const event = JSON.stringify({ session_id: A, cwd: s.root, transcript_path: join(s.root, 'none.jsonl'), hook_event_name: 'SessionStart', source: 'startup' });
+  const recordFile = join(s.dir, 'sessions', `${A}.json`);
+  const big = spawnSync(process.execPath, [bin], { input: event + ' '.repeat(1024 * 1024 + 10), env, windowsHide: true, timeout: 60000 });
   assert.equal(big.status, 0);
   assert.equal(big.stdout.toString(), '');
+  assert.equal(existsSync(recordFile), false, 'the padded event was not handled');
+  const small = spawnSync(process.execPath, [bin], { input: event, env, windowsHide: true, timeout: 60000 });
+  assert.equal(small.status, 0);
+  assert.equal(existsSync(recordFile), true, 'positive control: the same event unpadded writes the record');
+});
+
+test('R078 review: a session resumed after it ended is live again, not ended for good', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  hook(s, s.env, { session_id: A, hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' }, 10);
+  const recordOf = () => JSON.parse(readFileSync(join(s.dir, 'sessions', `${A}.json`), 'utf8'));
+  assert.equal(recordOf().ended.reason, 'prompt_input_exit');
+  hook(s, s.env, { session_id: A, hook_event_name: 'SessionStart', source: 'resume' }, 20);
+  assert.equal(recordOf().ended ?? null, null, 'claude --resume brings it back');
 });

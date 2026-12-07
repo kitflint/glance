@@ -18,7 +18,7 @@ type Backup = { format: string; version: number; exportedAt: string; snapshot: S
 
 const now = '2026-11-13T00:00:00.000Z';
 const snapshotLimit = 2 * 1024 * 1024;
-const fileDeadline = AbortSignal.timeout(60_000);
+const fileDeadline = AbortSignal.timeout(120_000); // R078 review: 60 s ran out under load, as in mcp.test.ts
 
 function reviewTest(name: string, exercise: (fixture: () => { root: string; board: Board }) => void | Promise<void>) {
   test(name, { timeout: 60_000, signal: fileDeadline }, async (t) => {

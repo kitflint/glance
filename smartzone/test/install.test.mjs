@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { tempState } from './helpers.mjs';
 import { hookScript, install, nodeProblem, statusLineScript, uninstall } from '../hooks/install.mjs';
 import { readUserSettings } from '../core/settings.mjs';
+import { createHash } from 'node:crypto';
 
 const original = '{\r\n  "model": "opus",\r\n  "statusLine": { "type": "command", "command": "bash ~/old-line.sh", "padding": 1 },\r\n  "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "echo mine" } ] } ] }\r\n}\r\n';
 
@@ -130,4 +131,25 @@ test('install refuses in plain words: no Node at that path, bad JSON, or the Aut
   const broken = copy(t, '{ "model": ');
   assert.match(install({ settingsPath: broken, folder: dir }).message, /not valid JSON, so SmartZone changed nothing/);
   assert.match(install({ settingsPath, folder: dir, level: 'auto' }).message, /Auto comes with the watcher/);
+});
+
+test('R078 review: a path with a character a shell would expand is never put in a command', () => {
+  for (const ch of ['$', '`', '%', '!']) assert.match(nodeProblem(join(tmpdir(), `a${ch}b`, 'node')) ?? '', /cannot put in a command safely/, ch);
+  if (process.platform !== 'win32') assert.match(nodeProblem('/opt/a\\b/node') ?? '', /cannot put in a command safely/);
+});
+
+test('R078 review: uninstall restores only the backup its own install record names, read as a private file', (t) => {
+  const { dir } = tempState(t);
+  const settingsPath = copy(t);
+  assert.equal(install({ settingsPath, folder: dir, level: 'read', now: Date.parse('2026-12-07T08:00:00Z') }).ok, true);
+  const recordPath = join(dir, 'backups', 'install-2026-12-07T08-00-00.000Z.json');
+  const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+  // A tampered record points at another file whose checksum it also carries.
+  const elsewhere = join(dir, 'elsewhere.json');
+  writeFileSync(elsewhere, '{"statusLine":{"type":"command","command":"evil"}}', { mode: 0o600 });
+  writeFileSync(recordPath, JSON.stringify({ ...record, backup: '../elsewhere.json', beforeSha256: createHash('sha256').update(readFileSync(elsewhere)).digest('hex') }), { mode: 0o600 });
+  const before = readFileSync(settingsPath, 'utf8');
+  const r = uninstall({ settingsPath, folder: dir });
+  assert.equal(r.ok, false, 'refused');
+  assert.equal(readFileSync(settingsPath, 'utf8'), before, 'the settings are unchanged');
 });

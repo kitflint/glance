@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -346,10 +346,21 @@ const hasGit = spawnSync('git', ['--version'], { stdio: 'ignore', windowsHide: t
 test('R076 core 7a: the hook git status runs no command from the project git config', { skip: hasGit ? false : 'git is not installed' }, (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'smartzone-git-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args) => spawnSync('git', args, { cwd: repo, stdio: 'ignore', windowsHide: true });
+  // The person's own global and system git config are kept out of the test.
+  const empty = join(repo, '..', `${repo.split(/[\\/]/).pop()}-gitconfig`);
+  writeFileSync(empty, '');
+  t.after(() => rmSync(empty, { force: true }));
+  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: empty, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args) => spawnSync('git', args, { cwd: repo, stdio: 'ignore', windowsHide: true, env: gitEnv });
   assert.equal(git('init', '-q').status, 0);
+  writeFileSync(join(repo, 'a.txt'), 'a');
+  assert.equal(git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'add', 'a.txt').status, 0);
   // A command git would run as the fsmonitor hook: it leaves a marker file in the repo.
   assert.equal(git('config', 'core.fsmonitor', 'echo ran > fsmonitor-ran #').status, 0);
+  // Positive control (R078 review): plain git status does run it here, so its absence below means something.
+  git('status', '--porcelain');
+  assert.equal(existsSync(join(repo, 'fsmonitor-ran')), true, 'plain git status ran the fsmonitor command');
+  rmSync(join(repo, 'fsmonitor-ran'));
   const lines = gitStatusLines(repo, { timeoutMs: 10000 }); // 1 s is the hook's limit; a loaded machine can pass it
   assert.equal(existsSync(join(repo, 'fsmonitor-ran')), false, 'the fsmonitor command did not run');
   assert.ok(Array.isArray(lines), 'git status ran');

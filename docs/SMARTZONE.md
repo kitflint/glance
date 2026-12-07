@@ -8,8 +8,9 @@ session over to a fresh one.
   open.
 - **What it never does:** it never sends a message to keep a cache warm, and it never makes a network call.
 - **What it reads and keeps:** it reads Claude Code's session log only for token counts, and its records hold no
-  prompt or reply text. When a handover passes its checks, a copy of that handover file, and the list of changed file
-  names from `git status`, are kept in the private state folder. See [Privacy](PRIVACY.md#smartzone-session-meter).
+  prompt or reply text. When a handover file passes its content checks, a copy of it (up to its first 256 KB) is kept
+  in the private state folder, even if the git check that follows then fails; when it passes, the list of changed
+  file names from `git status` is kept too. See [Privacy](PRIVACY.md#smartzone-session-meter).
 
 ## Install and uninstall
 
@@ -20,7 +21,7 @@ node smartzone/bin/smartzone.mjs install --dry-run     # show the exact settings
 node smartzone/bin/smartzone.mjs install               # Read level: adds the status line only
 node smartzone/bin/smartzone.mjs install --level handover
 node smartzone/bin/smartzone.mjs doctor                # checks the set-up and names anything it cannot use
-node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up settings back, byte for byte
+node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up settings back, byte for byte, and sets the level to Read
 ```
 
 - **What install writes:**
@@ -53,7 +54,7 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
     strip's button. Auto only means the watcher may type `/clear` and the resume line after that.
 - **Off.** The guard is always off for Read level, for Codex and for headless runs (`claude -p`).
 - **Project files.** A project can lower SmartZone's behaviour with `.kitflint/smartzone.json`. It can turn the guard
-  off or set a stricter line, but a cloned repository can never turn the guard on, raise a line or choose `auto`.
+  off or set a stricter line (it can also set its own handover headings and a minimum size down to 100 bytes), but a cloned repository can never turn the guard on, raise a line or choose `auto`.
 
 ## State words
 
@@ -70,8 +71,8 @@ The meter always shows a word, never colour alone. T is the tokens the next requ
 - **Where the lines come from:**
   - If you set no line, the handover line is 60% of the session's effective limit, labelled **Rule of thumb**.
   - A line you set in `user.json` is also labelled **Rule of thumb**.
-  - Every line is capped below the point where Claude Code compacts by itself, and the status line and the meter say
-    when a line was capped and by what.
+  - Every line is capped below the point where Claude Code compacts by itself, and the meter says when a line was capped
+    and by what.
 - **Fill:** the bar is measured against that compaction point, not against the whole model window.
 
 ## The cache line and costs
@@ -88,7 +89,8 @@ my-project  118K ▰▰▱▱▱ Efficient · Warm: 50 min left · next 1×
   - **Cold** after expiry.
   - The countdown is exact, because Claude Code reports when its cache expires.
   - A model switch, a compaction, adding or removing an MCP server, a Claude Code upgrade or switching fast mode also
-    resets the cache, and SmartZone shows Cold with the reason when it sees one.
+    resets the cache. SmartZone sees a model switch, a compaction, an upgrade and fast mode, and shows Cold (the
+    meter also gives the reason). It does not see an MCP server change.
 - **The cache line, Codex:** **Likely warm**, **May be cold** or **Likely cold**. Codex does not report an expiry time,
   so there is no minute clock.
 - **Costs:**
@@ -126,10 +128,14 @@ in the project root.
 - **Changing the requirements:** a project can change the path, the headings and the minimum size in
   `.kitflint/smartzone.json`.
   - A project path must stay inside the project.
+  - It must look like a plain path: letters, digits, `.`, `-` and `_` in segments separated by `/`, at most 100
+    characters, and not inside `.git` or `.claude`. A project's headings may use only letters, digits and spaces, up
+    to 40 characters each. SmartZone shows both to Claude in its requests, so a repository cannot put its own
+    sentence there.
   - It must either not exist yet or already start with `handover-id:`, so a repository cannot point the request at a
     source file.
-- **The copy:** when the handover passes, a copy and its SHA-256 are kept in the state folder before anything else
-  happens.
+- **The copy:** once the file passes the content checks, a copy of it (up to its first 256 KB) is kept in the state
+  folder, before the git check; its SHA-256 is kept when the handover passes.
 - **Requests:** if the file fails one check, SmartZone names that one check and asks once more. If it fails again, it
   asks you.
 
@@ -143,7 +149,8 @@ node smartzone/bin/smartzone.mjs resume <session>  # resume after a pause, or st
 node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover request; the guard stays on
 ```
 
-- **Dry run:** every command takes `--dry-run`, which shows what would change and changes nothing.
+- **Dry run:** every command that changes something takes `--dry-run`, which shows what would change and changes
+  nothing, apart from creating the empty private state folder if it is missing.
 - **Usage limit:** when a usage limit Claude Code reports reaches 100%, nothing is typed. If Claude Code also reports
   when that limit resets and no handover is under way, the guard pauses itself until then, or until a reading shows
   the limit has lifted, and the strip says the guard is paused. `resume` ends it early; nothing is typed while the
@@ -163,8 +170,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 - **After a verified handover:** type `/clear`, and the new session is told to read the handover and continue from its
   next steps. The two sessions are linked only if all three of these hold: the same Claude Code process, the same
   project, and the new session within 120 seconds. Otherwise the status line says where the handover was saved.
-- **Crashes:** if Claude Code crashes or the computer restarts before the handover is verified, the guard asks again.
-  After it is verified, the saved copy waits for you.
+- **Crashes:** if Claude Code crashes or the computer restarts before the handover is verified, the guard goes back
+  to waiting; the request was already used, so run `smartzone now <session>` (or `/handover`) to ask again. After it
+  is verified, the saved copy waits for you.
 - **When something cannot be confirmed:** if the watcher cannot confirm something, it types nothing, and the status
   line says "type /clear".
 - **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is
@@ -173,14 +181,16 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 ## Codex
 
 - **Reader only:** SmartZone reads Codex rollout files read-only, from the end. It keeps only token counts, the window,
-  the model and the folder.
+  the model, the folder, the session id and the Codex version, plus how far it has read each file.
 - **No guard:** Codex sessions get no guard.
 - **Where it looks:** set `CODEX_HOME` if Codex keeps its files elsewhere.
 
 ## Linux
 
 - **State folder:** `$XDG_STATE_HOME/kitflint-smartzone`, or `~/.local/state/kitflint-smartzone`. It must be a real
-  folder you own, mode 0700, with files 0600. Anything else is refused with "State folder is not private".
+  folder you own, mode 0700, with files 0600. A folder that is not is refused with "State folder is not private"; a
+  single file that is not is ignored, as if it were missing (so a `user.json` with the wrong mode means the Read
+  level).
 - **Typing `/clear` automatically:** that needs the watcher and tmux, on Linux. Start Claude Code inside tmux. It types
   only when Claude Code leads what is in front in its pane, not a job started in front of it from a shell, and only
   when its prompt line is empty. A program Claude Code opens in the same terminal, such as an editor, is caught by

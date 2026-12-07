@@ -45,6 +45,18 @@ test('board folders the MCP server would refuse are refused, and a quote on Wind
   assert.match(quoted.ok ? '' : quoted.message, /double quote/);
 });
 
+test('R078 review: on Windows a path PowerShell or cmd would expand inside double quotes is refused', () => {
+  const base = { execPath: 'C:\\node.exe', script: 'D:\\g\\mcp-main.ts', allowWrites: false, windows: true };
+  for (const root of ['D:/Boards/a$(calc)', 'D:/My$Stuff', 'D:/Boards/a`b', 'D:/Boards/%TEMP%']) {
+    const r = setupText({ ...base, root });
+    assert.equal(r.ok, false, root);
+    assert.match(r.ok ? '' : r.message, /cannot be quoted safely/, root);
+  }
+  assert.equal(setupText({ ...base, execPath: 'C:\\No$de\\node.exe', root: 'D:/Boards/app' }).ok, false, 'the Node path too');
+  assert.equal(setupText({ ...base, root: "D:/Boards/o'neil" }).ok, true, 'a single quote is fine inside double quotes');
+  assert.equal(setupText({ ...base, root: '/home/u/boards/a$b', execPath: '/n', script: '/g', windows: false }).ok, true, 'POSIX single quotes keep $ as it is');
+});
+
 test('the command prints both forms with the real executable and script, and writes nothing', (t) => {
   const work = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-mcp-setup-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));

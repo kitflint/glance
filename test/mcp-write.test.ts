@@ -19,6 +19,8 @@ import type { BoardChange } from '../src/mcp.ts';
 const entry = fileURLToPath(new URL('../src/mcp-main.ts', import.meta.url));
 const protocol = '2026-07-28';
 const waitMs = 5_000;
+// R078 review: until the child's first reply it is still starting Node (10 s on a loaded machine); later replies keep 5 s.
+const startupMs = 30_000;
 // GML-15: one budget for the whole file, a hang guard; W06 to W14 alone take about 45 s, so 60 s left W14 short under load.
 const fileDeadline = AbortSignal.timeout(120_000);
 const update = 'glance_update_board';
@@ -39,10 +41,10 @@ type UpdatePayload = {
   committed: boolean; createdIds: Changed['createdIds'];
 };
 
-function within<T>(promise: Promise<T>, description: string): Promise<T> {
+function within<T>(promise: Promise<T>, description: string, ms = waitMs): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(description + ' exceeded five seconds.')), waitMs);
+    timer = setTimeout(() => reject(new Error(`${description} exceeded ${ms / 1000} seconds.`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -177,13 +179,13 @@ async function withClient(fixture: Fixture, allowWrites: boolean, exercise: (cal
   stream.on('data', (chunk: Buffer) => stderr.append(chunk));
   stream.on('end', () => { stderrEof = true; });
   const client = new Client(identity, {
-    versionNegotiation: { mode: { pin: protocol }, probe: { timeoutMs: waitMs, maxRetries: 0 } },
+    versionNegotiation: { mode: { pin: protocol }, probe: { timeoutMs: startupMs, maxRetries: 0 } },
   });
   const notExposed = 'NOT_EXPOSED_BY_PUBLIC_API';
 
   childClosureKnown = false;
   try {
-    await within(client.connect(transport, { timeout: waitMs }), 'SDK connect');
+    await within(client.connect(transport, { timeout: startupMs }), 'SDK connect', startupMs);
     established = true;
     metadata = {
       era: client.getProtocolEra(), version: client.getNegotiatedProtocolVersion(),
@@ -563,7 +565,7 @@ async function withPipe(fixture: Fixture, args: string[], label: string, expecte
   }
 
   async function response(id: number): Promise<Log> {
-    const deadline = performance.now() + waitMs;
+    const deadline = performance.now() + (messages.length ? waitMs : startupMs);
     for (;;) {
       const result = messages.find((message) => message.id === id);
       if (result) {
@@ -585,7 +587,7 @@ async function withPipe(fixture: Fixture, args: string[], label: string, expecte
       child.stdin.end();
     }
     const expected = { code: expectedExit, signal: null };
-    assert.deepEqual(await within(exited.promise, 'Ordinary child exit'), expected);
+    assert.deepEqual(await within(exited.promise, 'Ordinary child exit', messages.length ? waitMs : startupMs), expected);
     assert.deepEqual(await within(closed.promise, 'Ordinary child close'), expected);
     passed = true;
   } finally {

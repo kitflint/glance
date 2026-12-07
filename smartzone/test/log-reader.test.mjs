@@ -74,3 +74,20 @@ test('only the last 4 MB are read, and a partial first line is dropped', (t) => 
 test('a missing log gives undefined, so the caller keeps its current reading', () => {
   assert.equal(readLog('/no/such/log.jsonl'), undefined);
 });
+
+test('R078 review: a zero-usage synthetic line (an API error or interrupt) is skipped, never read as 0K', (t) => {
+  const synthetic = JSON.stringify({ type: 'assistant', isSidechain: false, timestamp: '2026-12-02T05:00:09Z',
+    message: { model: '<synthetic>', usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 } } });
+  const zero = reply('2026-12-02T05:00:10Z', { input: 0, write: 0, read: 0 });
+  const r = readLog(log(t, [reply('2026-12-02T05:00:05Z', { read: 60000 }), synthetic, zero]));
+  assert.equal(r.known, true);
+  assert.equal(r.tokens.cacheRead, 60000, 'the last real reading');
+});
+
+test('R078 review: a compact boundary with a broken timestamp means no reading, and does not throw', (t) => {
+  const broken = JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: 'not a date' });
+  const r = readLog(log(t, [reply('2026-12-02T05:00:05Z'), broken]));
+  assert.equal(r.known, false);
+  assert.equal(r.reason, 'compacted');
+  assert.equal(r.at, undefined);
+});
