@@ -46,7 +46,8 @@ npm run test:smartzone
   only token counts, the window, the model and the folder. Codex's cache shows Likely warm, May be cold or Likely
   cold, never a minute clock; Codex sessions get no guard. Set `CODEX_HOME` if Codex keeps its files elsewhere.
 - **The guard** stays read-only until the level is Handover, and then asks: it never types into a terminal. Auto mode
-  needs the watcher and a verified terminal driver (hc, herdr or tmux). The watcher types only `/clear` and the fixed
+  needs the watcher and a verified terminal driver: tmux, on Linux. The hc and herdr drivers are not used until their
+  output fields are recorded. The watcher types only `/clear` and the fixed
   resume line, and only when every check in contract 10.4 holds; anything it cannot confirm is a refusal, and the
   status line then says "type /clear".
 

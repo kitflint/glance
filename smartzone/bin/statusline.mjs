@@ -16,6 +16,7 @@ import { defaultSettingsPath, readUserSettings } from '../core/settings.mjs';
 import { guardNote, present } from '../core/format.mjs';
 import { leavingSoonNote } from '../core/cold.mjs';
 import { readGuard } from '../core/guard-store.mjs';
+import { checkPrivate, stateFolder } from '../core/state-folder.mjs';
 
 const ownCommand = /smartzone[\\/]+bin[\\/]+statusline\.mjs/;
 const ownPath = fileURLToPath(import.meta.url); // the folder may have any name
@@ -53,10 +54,16 @@ export function previousCommand(folder, env = process.env) {
   return typeof command === 'string' && command.trim() && !ownCommand.test(command) && !command.includes(ownPath) ? command : undefined;
 }
 
+/** The previous command's time limit: 2 s, or SMARTZONE_PREVIOUS_TIMEOUT_MS between 500 and 10000 (a test seam for slow CI). */
+const previousTimeoutMs = (() => {
+  const v = Number(process.env.SMARTZONE_PREVIOUS_TIMEOUT_MS);
+  return Number.isInteger(v) && v >= 500 && v <= 10000 ? v : 2000;
+})();
+
 function runPrevious(command, raw, cwd) {
   try {
     const result = spawnSync(command, {
-      shell: true, input: raw, timeout: 2000, encoding: 'utf8', windowsHide: true,
+      shell: true, input: raw, timeout: previousTimeoutMs, encoding: 'utf8', windowsHide: true,
       cwd: cwd && existsSync(cwd) ? cwd : undefined, stdio: ['pipe', 'pipe', 'ignore'],
     });
     if (result.status !== 0 || typeof result.stdout !== 'string') return undefined;
@@ -72,16 +79,30 @@ try { input = JSON.parse(raw); } catch { input = undefined; }
 if (!input) {
   process.stdout.write('SmartZone: No reading yet\n');
 } else {
-  const result = ingest('statusline', input);
+  let result;
+  try { result = ingest('statusline', input); } catch { result = { ok: false }; } // never a blank line (branch review)
   if (!result.ok) {
-    process.stdout.write(`SmartZone: ${result.message ?? 'No reading yet'}\n`);
+    // The person's own previous command still shows when only SmartZone's reading failed, as long as the state folder
+    // is usable, since that is where the install record is (branch review core 7c and C7).
+    const ours = `SmartZone: ${result.message ?? 'No reading yet'}`;
+    let theirs;
+    try {
+      const folder = stateFolder();
+      const previous = folder && checkPrivate(folder).ok ? previousCommand(folder) : undefined;
+      const cwd = input.workspace?.project_dir ?? input.cwd;
+      theirs = previous ? runPrevious(previous, raw, typeof cwd === 'string' ? cwd : undefined) : undefined;
+    } catch { theirs = undefined; }
+    process.stdout.write((theirs ? `${ours}  │  ${theirs}` : ours) + '\n');
   } else {
-    const profiles = loadProfiles(result.folder);
-    const { coolingMinutes } = readUserSettings(result.folder);
-    const shared = claudeCodeProfile(profiles).sharedPrefix;
-    const ours = present(result.record, { profiles, coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text
-      + leavingSoonNote(result.record, { profiles, user: readUserSettings(result.folder) })
-      + guardNote(readGuard(result.folder, result.record.sessionId), readUserSettings(result.folder).level);
+    let ours;
+    try {
+      const profiles = loadProfiles(result.folder);
+      const { coolingMinutes } = readUserSettings(result.folder);
+      const shared = claudeCodeProfile(profiles).sharedPrefix;
+      ours = present(result.record, { profiles, coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text
+        + leavingSoonNote(result.record, { profiles, user: readUserSettings(result.folder) })
+        + guardNote(readGuard(result.folder, result.record.sessionId), readUserSettings(result.folder).level);
+    } catch { ours = 'SmartZone: No reading yet'; } // a bad state file never blanks the line (branch review)
     const previous = previousCommand(result.folder);
     const theirs = previous ? runPrevious(previous, raw, result.record.projectRoot) : undefined;
     process.stdout.write((theirs ? `${ours}  │  ${theirs}` : ours) + '\n');

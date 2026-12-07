@@ -37,7 +37,7 @@ function readBody(req, limit = 4096) {
 export function startUi({ env = process.env, port = 0 } = {}) {
   let code = randomBytes(24).toString('base64url');
   let token;
-  const server = createServer(async (req, res) => {
+  const handle = async (req, res) => {
     const origin = `http://127.0.0.1:${server.address().port}`;
     if (req.socket.remoteAddress !== '127.0.0.1' || req.headers.host !== origin.slice(7)) return send(res, 403, { ok: false, message: 'Use the local address.' });
     const path = req.url ?? '';
@@ -61,6 +61,13 @@ export function startUi({ env = process.env, port = 0 } = {}) {
       return send(res, r.ok ? 200 : r.status, r);
     }
     return send(res, 404, { ok: false, message: 'Not found.' });
+  };
+  // An error answers 500 instead of an unhandled rejection that would end the process (branch review C4).
+  const server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, 500, { ok: false, message: 'The AI sessions could not be read.' });
+      else res.destroy();
+    });
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);

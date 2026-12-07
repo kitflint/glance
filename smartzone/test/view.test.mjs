@@ -7,7 +7,7 @@ import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows ru
 import { join } from 'node:path';
 import { tempState } from './helpers.mjs';
 import { ingest } from '../core/ingest.mjs';
-import { writeJsonAtomic } from '../core/atomic.mjs';
+import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { requestLive } from '../core/guard-store.mjs';
 import { inFolders, localFolder, requestHandover, sessionsView } from '../ui/view.mjs';
 
@@ -176,4 +176,22 @@ test('branch review H1: network and device folders are never resolved or matched
     assert.equal(localFolder(f), false, String(f));
   }
   for (const f of ['C:\\Users\\me\\app', 'd:/work', '/home/me/app']) assert.equal(localFolder(f), true, f);
+});
+
+test('branch review C4: a tampered record is skipped; the other sessions still show', (t) => {
+  const s = setup(t);
+  reading(s, ids[0], 60000, 50);
+  reading(s, ids[1], 320000, 50);
+  const path = join(s.dir, 'sessions', `${ids[1]}.json`);
+  const record = readJsonPrivate(path);
+  delete record.cache;
+  writeJsonAtomic(join(s.dir, 'sessions'), `${ids[1]}.json`, record);
+  const v = sessionsView({ env: s.env, now });
+  assert.equal(v.ok, true);
+  assert.equal(v.sessions.length, 1, 'the good session still shows');
+});
+
+test('branch review C3: hc and herdr are not default drivers until their output is recorded', async () => {
+  const { defaultDrivers } = await import('../watcher/drivers.mjs');
+  assert.deepEqual(Object.keys(defaultDrivers()).sort(), ['manual', 'tmux']);
 });

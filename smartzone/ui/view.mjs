@@ -136,7 +136,8 @@ export function sessionsView({ env = process.env, now = Date.now(), boardFolders
     if (!validSessionId(id)) continue;
     const record = readJsonPrivate(join(r.folder, 'sessions', name));
     if (record?.schema !== 1 || lifeOf(record, now).hidden) continue;
-    tiles.push({ ...tileOf(record, { now, user, profiles, folder: r.folder }), thisBoard: inFolders(record.projectRoot, folders) });
+    // One bad record is skipped, never the whole strip (branch review C4).
+    try { tiles.push({ ...tileOf(record, { now, user, profiles, folder: r.folder }), thisBoard: inFolders(record.projectRoot, folders) }); } catch { /* skipped */ }
   }
   const late = (t) => (t.ended ? 2 : t.quiet ? 1 : 0);
   tiles.sort((a, b) => late(a) - late(b) || Number(b.thisBoard) - Number(a.thisBoard) || a.rank - b.rank || a.project.localeCompare(b.project));

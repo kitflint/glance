@@ -26,8 +26,11 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
 - **What install writes:**
   - It writes the absolute path to Node into each command.
   - It keeps a byte-exact copy of your old Claude Code settings in the state folder.
-  - An existing status-line command of yours is kept and shown beside SmartZone's.
+  - An existing status-line command of yours is kept and shown beside SmartZone's, unless SmartZone's state folder
+    cannot be used.
 - **Uninstall:** it refuses if the settings changed after install, so it never overwrites your later edits.
+- **One install at a time:** only the newest install is tracked. Uninstall from one settings file before installing
+  into another.
 
 ## Levels and modes
 
@@ -41,6 +44,13 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
   is verified for that session.
   - In `ask`, nothing blocks on its own. The status line and the strip say **Hand over**, and you run `smartzone now <session>`.
     While a large session is Cooling, the strip also offers **Save cheap handover now**.
+- **Turning Auto on.** `install` sets Read or Handover only. For Auto, set `"level": "auto"` and
+  `"autoProjects": ["<the project's real path>"]` in `user.json` in the state folder, then run `smartzone watch`. The
+  path must match the folder exactly as the system resolves it.
+  - For now Auto can type only on Linux inside tmux, and that has not yet been shown on a real Claude Code screen. On
+    Windows and macOS, sessions stay in ask mode.
+  - Even at Auto, the guard does not ask for a handover by itself: you still request one with `smartzone now` or the
+    strip's button. Auto only means the watcher may type `/clear` and the resume line after that.
 - **Off.** The guard is always off for Read level, for Codex and for headless runs (`claude -p`).
 - **Project files.** A project can lower SmartZone's behaviour with `.kitflint/smartzone.json`. It can turn the guard
   off or set a stricter line, but a cloned repository can never turn the guard on, raise a line or choose `auto`.
@@ -60,8 +70,8 @@ The meter always shows a word, never colour alone. T is the tokens the next requ
 - **Where the lines come from:**
   - If you set no line, the handover line is 60% of the session's effective limit, labelled **Rule of thumb**.
   - A line you set in `user.json` is also labelled **Rule of thumb**.
-  - Every line is capped below the point where Claude Code compacts by itself, and the screen says when a line was
-    capped and by what.
+  - Every line is capped below the point where Claude Code compacts by itself, and the status line and the meter say
+    when a line was capped and by what.
 - **Fill:** the bar is measured against that compaction point, not against the whole model window.
 
 ## The cache line and costs
@@ -99,7 +109,8 @@ in the project root.
   - it changed after the request;
   - it is at least 400 bytes;
   - its first line is `handover-id: <id>`;
-  - it has every required heading.
+  - it has every required heading;
+  - no git merge, rebase or other git operation is in progress in the project.
 - **Template, with the default headings:**
 
   ```markdown

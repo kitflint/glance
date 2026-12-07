@@ -22,7 +22,8 @@ const input = (project, over = {}) => ({
 });
 
 function run(env, payload) {
-  return spawnSync(process.execPath, [statusLineBin], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env }, timeout: 20000 });
+  // The previous command gets 10 s here, not 2 s: under load cmd alone can take longer on Windows (R075 flake).
+  return spawnSync(process.execPath, [statusLineBin], { input: JSON.stringify(payload), encoding: 'utf8', env: { SMARTZONE_PREVIOUS_TIMEOUT_MS: '10000', ...process.env, ...env }, timeout: 30000 });
 }
 
 test('the status line prints tokens, bar, state word, the exact countdown and next 1×', (t) => {
@@ -84,6 +85,17 @@ test('GML-S11 m6: the previous command runs only for the current install in the 
   assert.match(run({ ...env, CLAUDE_CONFIG_DIR: user.config }, input(dir)).stdout, /│ {2}THEIRS/, 'the matching case runs');
   writeFileSync(join(dir, 'backups', backup), JSON.stringify({ statusLine: { type: 'command', command: theirs + ' changed' } }), { mode: 0o600 });
   assert.doesNotMatch(run({ ...env, CLAUDE_CONFIG_DIR: user.config }, input(dir)).stdout, /│/, 'changed backup');
+});
+
+test("branch review: a reading SmartZone cannot use never blanks the line, and the person's own command still shows", (t) => {
+  const { dir, env } = tempState(t);
+  const user = userSettings(t);
+  assert.equal(install({ settingsPath: user.settingsPath, folder: dir }).ok, true);
+  const broken = { ...input(dir), prompt_cache: { warm: true, ttl: '1h', expires_at: 1e20, recache_tokens_if_cold: 1 } };
+  const r = run({ ...env, CLAUDE_CONFIG_DIR: user.config }, broken);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout.trim(), /^SmartZone: .+ {2}│ {2}THEIRS$/);
+  assert.doesNotMatch(r.stdout, /Efficient/);
 });
 
 test("SmartZone's own command in the backup is not run again", (t) => {

@@ -257,7 +257,7 @@ test('doctor reports in plain words, and the status line shows the manual instru
   assert.match(doctorText({ ...w.env, SMARTZONE_STATE_DIR: join(w.root, 'missing') }), /^State folder is not private/);
   const g = { ...newGuard(A), state: 'CLEAR_PENDING' };
   assert.equal(guardNote(g, 'handover'), ' · handover saved: type /clear');
-  assert.equal(guardNote(g, 'auto'), ' · handover saved');
+  assert.equal(guardNote(g, 'auto'), ' · handover saved: type /clear', 'Auto says it too (branch review C1)');
   assert.equal(guardNote({ ...g, state: 'FAILED', failedReason: 'clear not confirmed' }), ' · handover failed: clear not confirmed');
   assert.equal(guardNote({ ...g, state: 'FAILED', failedReason: 'anything else' }), '');
   assert.equal(guardNote(undefined), '');

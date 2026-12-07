@@ -64,11 +64,13 @@ const failReasons = new Set(['handover not verified', 'clear not confirmed', 'no
 
 /**
  * The guard's part of the status line (GML-S07): the manual driver's instruction, or a failure from the fixed list.
- * In auto the watcher types /clear itself, so only "handover saved" is shown.
+ * Auto reads the same as Handover: the watcher often cannot type (Windows until the GML-08 fix, macOS, no watcher
+ * running, a busy terminal), so the person is always told what to type; if the watcher types first, the line goes
+ * sooner (branch review C1).
  */
 export function guardNote(guard, level) {
   if (!guard) return '';
-  if (guard.state === 'CLEAR_PENDING') return level === 'auto' ? ' · handover saved' : ' · handover saved: type /clear';
+  if (guard.state === 'CLEAR_PENDING') return ' · handover saved: type /clear';
   if (guard.state === 'ENDED_PENDING') return ' · handover saved';
   if (guard.state === 'FAILED' && failReasons.has(guard.failedReason)) return ` · handover failed: ${guard.failedReason}`;
   if (guard.state === 'PAUSED') return ' · guard paused';

@@ -17,6 +17,8 @@
 
 Glance is a free, MIT-licensed, local-first project board. The v0.2.0 pre-release runs on Windows x64 and Linux x64 (glibc); macOS isn't supported yet. Use the visual dashboard to see the saved revision, focus, milestones, workstreams and evidence. Create a blank board or try the editable sample without an assistant or GitHub account.
 
+Each board also shows a small **Sessions** strip. It stays empty unless you run the SmartZone preview, which is not part of the v0.2.0 release; see the [SmartZone guide](docs/SMARTZONE.md).
+
 **Website and setup guide with screenshots: [kitflint.com/glance](https://kitflint.com/glance/)**
 
 ## Quick start

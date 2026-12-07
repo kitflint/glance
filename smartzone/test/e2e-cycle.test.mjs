@@ -20,7 +20,7 @@ test('end to end: request, M1, verified handover, watcher /clear, M3 in the link
   assert.deepEqual(w.stop(A, 30, { stop_hook_active: true }), {});
   assert.equal(w.guard(A).state, 'CLEAR_PENDING');
   assert.equal(w.copyText(id), handoverText(id));
-  assert.equal(w.tile(A, 31).guardText, 'handover saved');
+  assert.equal(w.tile(A, 31).guardText, 'handover saved: type /clear', 'at Auto too (branch review C1)');
 
   assert.deepEqual(w.watch(35), [{ sessionId: A, decision: 'typed /clear' }]);
   assert.deepEqual(w.typed, [['t1', '/clear']]);

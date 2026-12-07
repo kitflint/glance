@@ -107,6 +107,10 @@ export function tmuxDriver(program = 'tmux', { platform = process.platform, read
 /** The manual driver types nothing: the person is told what to type in the status line and the strip. */
 export const manualDriver = { name: 'manual', inspect: () => undefined, inputEmpty: () => undefined, typeLine: () => false };
 
+/**
+ * The drivers the watcher uses. hc and herdr stay out until GML-S01 records their real output fields: their parsers
+ * accept likely names, and a guess must not make a session eligible for typing (branch review C3).
+ */
 export function defaultDrivers() {
-  return { hc: hcDriver(), herdr: herdrDriver(), tmux: tmuxDriver(), manual: manualDriver };
+  return { tmux: tmuxDriver(), manual: manualDriver };
 }
