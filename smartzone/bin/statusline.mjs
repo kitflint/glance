@@ -4,10 +4,10 @@
 // command (from the newest byte-exact settings backup in the state folder, contract 6.2) runs with the same input,
 // and its first line is shown beside ours (S03 criterion 4). This file, not the core, is the one place that may start
 // a process, and only that command.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
 import { readJsonPrivate, readPrivateBytes } from '../core/atomic.mjs';
@@ -60,17 +60,44 @@ const previousTimeoutMs = (() => {
   return Number.isInteger(v) && v >= 500 && v <= 10000 ? v : 2000;
 })();
 
+const previousOutputLimit = 64 * 1024;
+
+/**
+ * Runs the person's previous command with the same input and returns its first non-empty line, or undefined. On the
+ * time limit the whole process tree is ended, not just the shell: on Linux and macOS the command leads its own process
+ * group, on Windows taskkill ends the tree (branch review C7). A command that finishes in time is left alone.
+ */
 function runPrevious(command, raw, cwd) {
-  try {
-    const result = spawnSync(command, {
-      shell: true, input: raw, timeout: previousTimeoutMs, encoding: 'utf8', windowsHide: true,
-      cwd: cwd && existsSync(cwd) ? cwd : undefined, stdio: ['pipe', 'pipe', 'ignore'],
-    });
-    if (result.status !== 0 || typeof result.stdout !== 'string') return undefined;
-    return result.stdout.split(/\r?\n/).find((line) => line.trim())?.trim();
-  } catch {
-    return undefined;
+  const windows = process.platform === 'win32';
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(command, {
+        shell: true, windowsHide: true, detached: !windows,
+        cwd: cwd && existsSync(cwd) ? cwd : undefined, stdio: ['pipe', 'pipe', 'ignore'],
+      });
+    } catch { resolve(undefined); return; }
+    let out = '';
+    let done = false;
+    const finish = (value) => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
+    const timer = setTimeout(() => { endTree(child.pid, windows); finish(undefined); }, previousTimeoutMs);
+    child.on('error', () => finish(undefined));
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { if (out.length < previousOutputLimit) out += chunk; });
+    child.on('close', (code) => finish(code === 0 ? out.split(/\r?\n/).find((line) => line.trim())?.trim() : undefined));
+    child.stdin.on('error', () => {});
+    child.stdin.end(raw);
+  });
+}
+
+function endTree(pid, windows) {
+  if (!pid) return;
+  if (windows) {
+    const taskkill = win32.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'taskkill.exe');
+    try { spawnSync(taskkill, ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore', timeout: 3000 }); } catch { /* best effort */ }
+    return;
   }
+  try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
 }
 
 const raw = await readStdin();
@@ -90,7 +117,7 @@ if (!input) {
       const folder = stateFolder();
       const previous = folder && checkPrivate(folder).ok ? previousCommand(folder) : undefined;
       const cwd = input.workspace?.project_dir ?? input.cwd;
-      theirs = previous ? runPrevious(previous, raw, typeof cwd === 'string' ? cwd : undefined) : undefined;
+      theirs = previous ? await runPrevious(previous, raw, typeof cwd === 'string' ? cwd : undefined) : undefined;
     } catch { theirs = undefined; }
     process.stdout.write((theirs ? `${ours}  │  ${theirs}` : ours) + '\n');
   } else {
@@ -104,7 +131,7 @@ if (!input) {
         + guardNote(readGuard(result.folder, result.record.sessionId), readUserSettings(result.folder).level);
     } catch { ours = 'SmartZone: No reading yet'; } // a bad state file never blanks the line (branch review)
     const previous = previousCommand(result.folder);
-    const theirs = previous ? runPrevious(previous, raw, result.record.projectRoot) : undefined;
+    const theirs = previous ? await runPrevious(previous, raw, result.record.projectRoot) : undefined;
     process.stdout.write((theirs ? `${ours}  │  ${theirs}` : ours) + '\n');
   }
 }

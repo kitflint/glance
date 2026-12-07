@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
@@ -96,6 +96,47 @@ test("branch review: a reading SmartZone cannot use never blanks the line, and t
   assert.equal(r.status, 0);
   assert.match(r.stdout.trim(), /^SmartZone: .+ {2}│ {2}THEIRS$/);
   assert.doesNotMatch(r.stdout, /Efficient/);
+});
+
+// R076 C7: a slow previous command that starts a second process. Shell built-ins and system tools only, since starting
+// Node can take many seconds on a loaded Windows machine. POSIX: a background sleep writes its pid. Windows: two pings
+// carry a random packet size as a marker, and a process query counts them afterwards.
+const marker = 1000 + Math.floor(Math.random() * 8000);
+const slowTree = (pidFile) => process.platform === 'win32'
+  ? `start "" /b ping -n 60 -l ${marker} 127.0.0.1 >NUL & ping -n 60 -l ${marker} 127.0.0.1 >NUL`
+  : `sleep 60 & echo $! > '${pidFile}'; sleep 60`;
+function leftOver(pidFile) {
+  if (process.platform === 'win32') {
+    const q = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `@(Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${marker} %'").Count`], { encoding: 'utf8', timeout: 60000 });
+    return Number(q.stdout.trim());
+  }
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  try { process.kill(pid, 0); return 1; } catch { return 0; }
+}
+function endLeftOver(pidFile) {
+  if (process.platform === 'win32') {
+    spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${marker} %'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], { timeout: 120000 });
+  } else if (pidFile && existsSync(pidFile)) { try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ } }
+}
+
+test('R076 C7: a previous command past its time limit is ended with every process it started', async (t) => {
+  // Registered first so it runs first: a process left in the temporary folder would make removing it fail on Windows,
+  // and the hooks after a failed one do not run.
+  let pidFile;
+  t.after(() => endLeftOver(pidFile));
+  const { dir, env } = tempState(t);
+  pidFile = join(dir, 'sleep.pid');
+  const { config, settingsPath } = userSettings(t, slowTree(pidFile));
+  assert.equal(install({ settingsPath, folder: dir }).ok, true);
+  const r = run({ ...env, CLAUDE_CONFIG_DIR: config, SMARTZONE_PREVIOUS_TIMEOUT_MS: '3000' }, input(dir));
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /│/, 'nothing shown from a command that ran out of time');
+  if (process.platform !== 'win32') assert.ok(existsSync(pidFile), 'the background process started');
+  let left = leftOver(pidFile);
+  for (const until = Date.now() + 5000; left && Date.now() < until; left = leftOver(pidFile)) await new Promise((res) => setTimeout(res, 200));
+  assert.equal(left, 0, 'no process of the slow command is left');
 });
 
 test("SmartZone's own command in the backup is not run again", (t) => {
