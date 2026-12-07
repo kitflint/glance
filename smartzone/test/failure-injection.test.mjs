@@ -4,11 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { A, B, C, idOf, idle, sim } from './kit/sim.mjs';
-import { handleHook } from '../hooks/handle.mjs';
+import { gitStatusLines, handleHook } from '../hooks/handle.mjs';
 import { acquireLock } from '../core/guard-store.mjs';
 import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
 import { startWatcher } from '../watcher/watch.mjs';
@@ -338,6 +339,20 @@ test('B5: the hook is slow: a git command that fails or times out leaves the gua
   assert.deepEqual(out, {});
   assert.equal(w.guard(A).state, 'CLEAR_PENDING');
   assert.ok(w.copyExists(id));
+});
+
+const hasGit = spawnSync('git', ['--version'], { stdio: 'ignore', windowsHide: true }).status === 0;
+
+test('R076 core 7a: the hook git status runs no command from the project git config', { skip: hasGit ? false : 'git is not installed' }, (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'smartzone-git-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => spawnSync('git', args, { cwd: repo, stdio: 'ignore', windowsHide: true });
+  assert.equal(git('init', '-q').status, 0);
+  // A command git would run as the fsmonitor hook: it leaves a marker file in the repo.
+  assert.equal(git('config', 'core.fsmonitor', 'echo ran > fsmonitor-ran #').status, 0);
+  const lines = gitStatusLines(repo);
+  assert.equal(existsSync(join(repo, 'fsmonitor-ran')), false, 'the fsmonitor command did not run');
+  assert.ok(Array.isArray(lines), 'git status ran');
 });
 
 test('B5: Windows text encoding: the hook reads UTF-8 bytes, whatever the console code page', (t) => {

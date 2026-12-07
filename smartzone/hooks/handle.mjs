@@ -24,10 +24,14 @@ export const hookKinds = new Set([
 ]);
 const linkWindowMs = 120000;
 
-/** git status for 10.5, at most one second; undefined when git is missing or slow. */
+/**
+ * git status for 10.5, at most one second; undefined when git is missing or slow. It runs no command from the
+ * project's git config (fsmonitor), does not rewrite the index (optional locks) and starts no git per submodule, whose
+ * output pipe could outlive the time limit (R076 core 7a).
+ */
 export function gitStatusLines(root) {
   try {
-    const out = execFileSync('git', ['status', '--porcelain'], { cwd: root, timeout: 1000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain', '--ignore-submodules=all'], { cwd: root, timeout: 1000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     return out.split(/\r?\n/).filter(Boolean);
   } catch { return undefined; }
 }
