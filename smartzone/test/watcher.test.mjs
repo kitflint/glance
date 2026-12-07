@@ -306,3 +306,29 @@ test('R078 review: a full five-hour usage limit also stops typing', (t) => {
   assert.equal(limit.run()[0].reason, 'usage limit reached');
   assert.equal(limit.typed.length, 0);
 });
+
+test('R078 review: M8 goes to the new session own process and pane, never to the old one', (t) => {
+  const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
+  const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 5151, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't2' } };
+  writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, r);
+  w.screen.inspect = { ...w.screen.inspect, pid: 4242 }; // the old session's process is in front
+  // The driver check fails, so the mode is ask and the table offers no M8 at all.
+  assert.equal(w.run().some((e) => e.decision === 'typed M8'), false);
+  assert.deepEqual(w.typed, []);
+  w.screen.inspect = { ...w.screen.inspect, pid: 5151 };
+  assert.deepEqual(w.run(), [{ sessionId: A, decision: 'typed M8' }]);
+  assert.deepEqual(w.typed, [['t2', 'Continue from the handover.']]);
+});
+
+test('R078 review: the guard says CLEAR_SENT for this handover before /clear is typed', (t) => {
+  const w = world(t);
+  const seen = [];
+  const fake = {
+    name: 'fake',
+    inspect: () => ({ ...w.screen.inspect }),
+    inputEmpty: () => true,
+    typeLine: (id, text) => { const g = readGuard(w.dir, A); seen.push([text, g.state, g.clearTypedFor]); return true; },
+  };
+  assert.deepEqual(w.run({ drivers: { fake, manual: manualDriver } }), [{ sessionId: A, decision: 'typed /clear' }]);
+  assert.deepEqual(seen, [['/clear', 'CLEAR_SENT', hid]]);
+});
