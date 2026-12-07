@@ -5,7 +5,7 @@ import { readdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { validSessionId } from './ids.mjs';
 import { ensureStateFolder } from './state-folder.mjs';
-import { acquireLock } from './guard-store.mjs';
+import { lockWithin } from './guard-store.mjs';
 import { readJsonPrivate, writeJsonAtomic } from './atomic.mjs';
 import { readLog } from './log-reader.mjs';
 import { parseStatusLine } from './statusline-input.mjs';
@@ -144,16 +144,6 @@ export function ingest(kind, input, { env = process.env, now = new Date().toISOS
   if (!folder.ok || !input || typeof input !== 'object' || !validSessionId(input.session_id)) return ingestRecord(kind, input, { env, now, canWrite: true });
   const release = lockWithin(join(folder.path, 'sessions'), `${input.session_id}.lock`, kind === 'statusline' ? 0 : 300);
   try { return ingestRecord(kind, input, { env, now, canWrite: !!release || kind !== 'statusline' }); } finally { release?.(); }
-}
-
-const pause = new Int32Array(new SharedArrayBuffer(4));
-function lockWithin(dir, name, waitMs) {
-  const until = Date.now() + waitMs;
-  for (;;) {
-    const release = acquireLock(dir, name);
-    if (release || Date.now() >= until) return release;
-    Atomics.wait(pause, 0, 0, 15);
-  }
 }
 
 function ingestRecord(kind, input, { env, now, canWrite }) {

@@ -7,11 +7,11 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ingest } from '../core/ingest.mjs';
-import { readJsonPrivate, writeJsonAtomic } from '../core/atomic.mjs';
+import { readJsonPrivate } from '../core/atomic.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { effectiveMode, needsVerification, usageEvent } from '../core/guard.mjs';
 import {
-  applyEvent, claim, consumeRequest, listGuards, readGuard, requestLive, withdrawClaim, withdrawOldClaims, writeClaim,
+  applyEvent, claim, listGuards, readGuard, requestLive, withdrawOldClaims,
 } from '../core/guard-store.mjs';
 import { defaultHeadings, projectPathAllowed, resolveHandoverPath, verifyHandover } from '../core/verify.mjs';
 import { validSessionId } from '../core/ids.mjs';
@@ -29,9 +29,9 @@ const linkWindowMs = 120000;
  * project's git config (fsmonitor), does not rewrite the index (optional locks) and starts no git per submodule, whose
  * output pipe could outlive the time limit (R076 core 7a).
  */
-export function gitStatusLines(root) {
+export function gitStatusLines(root, { timeoutMs = 1000 } = {}) { // the limit is a test seam: a loaded test machine
   try {
-    const out = execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain', '--ignore-submodules=all'], { cwd: root, timeout: 1000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain', '--ignore-submodules=all'], { cwd: root, timeout: timeoutMs, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     return out.split(/\r?\n/).filter(Boolean);
   } catch { return undefined; }
 }
@@ -66,15 +66,6 @@ export function handoverPathFor(user, project, projectRoot) {
   if (!where.ok) return { ok: false, reason: where.reason };
   if (!personal && !projectPathAllowed(where.path)) return { ok: false, reason: 'the handover path holds another file' };
   return { ok: true, rel, full: where.path };
-}
-
-function markEnded(folder, sessionId, at) {
-  if (!validSessionId(sessionId)) return;
-  const dir = join(folder, 'sessions');
-  const r = readJsonPrivate(join(dir, `${sessionId}.json`));
-  if (r?.schema !== 1 || r.ended) return;
-  r.ended = { at: new Date(at).toISOString(), reason: 'clear' };
-  writeJsonAtomic(dir, `${sessionId}.json`, r);
 }
 
 /**
@@ -112,15 +103,12 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
     for (const a of actions) {
       if (a.kind === 'block' && a.message === 'M1') out.block = M1({ tokens: a.tokens, handoverAt: a.handoverAt, path: path.rel, id: a.id });
       else if (a.kind === 'block' && a.message === 'M2') out.block = M2({ path: path.rel, check: a.check, requiredHeadings });
-      else if (a.kind === 'writeClaim') writeClaim(folder, a.id, { sessionId, projectRoot: record.projectRoot, at });
-      else if (a.kind === 'withdrawClaim') withdrawClaim(folder, a.id);
-      else if (a.kind === 'consumeRequest') consumeRequest(folder, sessionId);
-      else if (a.kind === 'markOldEnded') markEnded(folder, a.sessionId, at);
       else if (a.kind === 'inject' && a.message === 'M3') out.context.push(M3({ path: path.rel, id: a.id }));
       else if (a.kind === 'inject' && a.message === 'M4') out.context.push(M4({ path: path.rel, oldSessionId: a.oldSessionId }));
       else if (a.kind === 'addContext' && a.message === 'M5') out.context.push(M5());
       // addInstruction (M6 on PreCompact) stays off until a live session confirms PreCompact output (open point).
-      // show: the strip and the status line read the guard file. typeClear, typeM8: the watcher only.
+      // show: the strip and the status line read the guard file. typeClear, typeM8: the watcher only. The claim, request
+      // and ended-record side effects are done by applyEvent itself (GML-S18).
     }
   };
   const apply = (sessionId, event, extra = {}) => {

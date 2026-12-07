@@ -350,7 +350,7 @@ test('R076 core 7a: the hook git status runs no command from the project git con
   assert.equal(git('init', '-q').status, 0);
   // A command git would run as the fsmonitor hook: it leaves a marker file in the repo.
   assert.equal(git('config', 'core.fsmonitor', 'echo ran > fsmonitor-ran #').status, 0);
-  const lines = gitStatusLines(repo);
+  const lines = gitStatusLines(repo, { timeoutMs: 10000 }); // 1 s is the hook's limit; a loaded machine can pass it
   assert.equal(existsSync(join(repo, 'fsmonitor-ran')), false, 'the fsmonitor command did not run');
   assert.ok(Array.isArray(lines), 'git status ran');
 });

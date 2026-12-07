@@ -1,10 +1,10 @@
 // Guard files, locks, the journal and claims (contract 6.2 and 10). Each transition is one locked compare-and-set
 // write: the lock is taken, the guard is read, the pure transition runs, the `rev` is checked and the file is written
 // atomically, then the journal lines are appended. No lock is held across a wait.
-import { closeSync, constants, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { sessionIdOrThrow, validHandoverId } from './ids.mjs';
+import { sessionIdOrThrow, validHandoverId, validSessionId } from './ids.mjs';
 import { readJsonPrivate, writeJsonAtomic } from './atomic.mjs';
 import { newGuard, transition } from './guard.mjs';
 
@@ -74,25 +74,111 @@ function appendJournal(folder, lines) {
   try { writeSync(fd, text); } finally { closeSync(fd); }
 }
 
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
+/** acquireLock, retried every 15 ms for up to `waitMs` (0: one try). Returns a release function or undefined. */
+export function lockWithin(dir, name, waitMs) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const release = acquireLock(dir, name);
+    if (release || Date.now() >= until) return release;
+    Atomics.wait(pause, 0, 0, 15);
+  }
+}
+
+// GML-S18: the side effects of a guard event. They are saved in the guard file with the new state (`outbox`), carried
+// out here for every caller, and replayed by the next event for that guard if a kill came in between. Each one is safe
+// to repeat. Messages and typing stay with the callers.
+const sideKinds = new Set(['consumeRequest', 'markOldEnded', 'writeClaim', 'withdrawClaim']);
+const outboxLimit = 16;
+
+/** Only the four kinds, each with a checked id and a time; at most 16. Anything else in a tampered file is dropped. */
+function cleanOutbox(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const a of list.slice(0, outboxLimit)) {
+    if (!a || typeof a !== 'object' || !sideKinds.has(a.kind)) continue;
+    const at = Number.isFinite(a.at) ? a.at : Date.now();
+    if (a.kind === 'consumeRequest') out.push({ kind: a.kind, at });
+    else if (a.kind === 'markOldEnded') { if (validSessionId(a.sessionId)) out.push({ kind: a.kind, sessionId: a.sessionId, at }); }
+    else if (validHandoverId(a.id)) out.push({ kind: a.kind, id: a.id, at });
+  }
+  return out;
+}
+
+/** Carries out one side effect for the guard of `guardId`. Returns false when it failed and must be tried again. */
+function performSide(folder, guardId, a) {
+  try {
+    if (a.kind === 'consumeRequest') consumeRequest(folder, guardId);
+    else if (a.kind === 'withdrawClaim') withdrawClaim(folder, a.id);
+    else if (a.kind === 'markOldEnded') markEnded(folder, a.sessionId, a.at);
+    else if (a.kind === 'writeClaim') {
+      // A claim the new session has already taken is never offered again by a replay.
+      if (existsSync(join(sub(folder, 'claims'), `${a.id}.claimed`))) return true;
+      const root = readJsonPrivate(join(folder, 'sessions', `${guardId}.json`))?.projectRoot;
+      writeClaim(folder, a.id, { sessionId: guardId, projectRoot: typeof root === 'string' ? root : null, at: a.at });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks a session record ended (row 16, and a clear before the link). It takes the session record's lock, waiting up
+ * to 300 ms and then writing anyway, as a hook does, so the status line cannot write over it (GML-S18).
+ */
+export function markEnded(folder, sessionId, at) {
+  if (!validSessionId(sessionId)) return;
+  const dir = join(folder, 'sessions');
+  if (!existsSync(dir)) return;
+  const release = lockWithin(dir, `${sessionId}.lock`, 300);
+  try {
+    const r = readJsonPrivate(join(dir, `${sessionId}.json`));
+    if (r?.schema !== 1 || r.ended) return;
+    r.ended = { at: new Date(at).toISOString(), reason: 'clear' };
+    writeJsonAtomic(dir, `${sessionId}.json`, r);
+  } finally {
+    release?.();
+  }
+}
+
 /**
  * Applies one event to a session's guard under its lock. Returns { ok, guard, actions, journal } or
- * { ok: false, reason: 'locked' }. `hooks` passes the crash seam through to the atomic write.
+ * { ok: false, reason: 'locked' }. The side effects (GML-S18) are done here, and the actions are still returned, so
+ * callers handle only messages and typing. `hooks.beforeRename` passes the crash seam through to the atomic write;
+ * `hooks.afterWrite` and `hooks.afterPerform` stand in for a kill after the guard write or after the side effects.
  */
-export function applyEvent(folder, sessionId, event, ctx, { hooks, lockOwner } = {}) {
+export function applyEvent(folder, sessionId, event, ctx, { hooks = {}, lockOwner } = {}) {
   const guardDir = sub(folder, 'guard');
   const id = sessionIdOrThrow(sessionId);
   const release = acquireLock(guardDir, `${id}.lock`, lockOwner);
   if (!release) return { ok: false, reason: 'locked' };
   try {
-    const current = readGuard(folder, id) ?? newGuard(id);
+    const stored = readGuard(folder, id);
+    // Side effects a killed run saved but did not finish come first; any that fail again stay for the next event.
+    const left = stored && 'outbox' in stored ? cleanOutbox(stored.outbox).filter((a) => !performSide(folder, id, a)) : [];
+    const current = stored ? { ...stored } : newGuard(id);
+    delete current.outbox;
     const result = transition(current, event, ctx);
+    const side = result.actions.filter((a) => sideKinds.has(a.kind)).map((a) => ({ ...a, at: event.at }));
     const unchanged = JSON.stringify(result.guard) === JSON.stringify(current);
-    if (!unchanged) {
-      const onDisk = readGuard(folder, id);
-      if ((onDisk?.rev ?? 0) !== current.rev) return { ok: false, reason: 'changed underneath' };
-      result.guard.rev = current.rev + 1;
-      writeJsonAtomic(guardDir, `${id}.json`, result.guard, { hooks });
-      appendJournal(folder, result.journal);
+    if (unchanged && !side.length) {
+      if (stored && 'outbox' in stored) writeJsonAtomic(guardDir, `${id}.json`, left.length ? { ...current, outbox: left } : current, { hooks });
+      return { ok: true, ...result };
+    }
+    const onDisk = readGuard(folder, id);
+    if ((onDisk?.rev ?? 0) !== current.rev) return { ok: false, reason: 'changed underneath' };
+    result.guard.rev = current.rev + 1;
+    const saved = [...left, ...cleanOutbox(side)];
+    writeJsonAtomic(guardDir, `${id}.json`, saved.length ? { ...result.guard, outbox: saved } : result.guard, { hooks });
+    appendJournal(folder, result.journal);
+    if (saved.length) {
+      hooks.afterWrite?.();
+      const failed = saved.filter((a) => !performSide(folder, id, a));
+      hooks.afterPerform?.();
+      // Bookkeeping under the same lock: rev is not raised again.
+      writeJsonAtomic(guardDir, `${id}.json`, failed.length ? { ...result.guard, outbox: failed } : result.guard, { hooks });
     }
     return { ok: true, ...result };
   } finally {

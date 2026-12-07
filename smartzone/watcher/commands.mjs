@@ -5,7 +5,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJsonPrivate } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { applyEvent, consumeRequest, listGuards, readGuard, withdrawClaim, writeRequest } from '../core/guard-store.mjs';
+import { applyEvent, listGuards, readGuard, writeRequest } from '../core/guard-store.mjs';
 import { handoverPathFor } from '../hooks/handle.mjs';
 import { effectiveMode } from '../core/guard.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
@@ -56,10 +56,7 @@ export function guardCommand(folder, kind, sessionText, { now = Date.now(), dryR
   if (dryRun) return { ok: true, message: `Dry run: would send ${kind} to ${found.sessionId.slice(0, 8)} (now ${before}). Nothing was changed.` };
   const r = applyEvent(folder, found.sessionId, { type: kind, at: now }, { mode });
   if (!r.ok) return { ok: false, message: 'That session is busy; try again in a moment.' };
-  for (const a of r.actions) {
-    if (a.kind === 'withdrawClaim') withdrawClaim(folder, a.id);
-    else if (a.kind === 'consumeRequest') consumeRequest(folder, found.sessionId);
-  }
+  // The claim and request side effects are done by applyEvent itself (GML-S18).
   return { ok: true, message: `${found.sessionId.slice(0, 8)}: ${before} -> ${r.guard.state}` };
 }
 
