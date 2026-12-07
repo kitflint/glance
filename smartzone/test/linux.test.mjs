@@ -125,16 +125,27 @@ test('GML-S11 m2: the foreground group comes from tpgid, not the pane\'s first p
 
 test('GML-S11 m2, real pty: a shell\'s foreground job is in front of the shell (script from the base image)', { skip: skip || (!existsSync('/usr/bin/script') && 'needs script(1)') }, async (t) => {
   const child = spawn('/usr/bin/script', ['-qec', 'sh -ic "sleep 30 & sleep 20"', '/dev/null'], { stdio: 'ignore' });
-  t.after(() => { try { process.kill(-child.pid); } catch { child.kill('SIGKILL'); } });
-  const find = (cmd) => readdirSync('/proc').filter((p) => /^\d+$/.test(p)).find((p) => { try { return readFileSync(`/proc/${p}/cmdline`, 'utf8').replace(/\0/g, ' ').trim() === cmd; } catch { return false; } });
+  const found = new Set();
+  // Cleanup kills every process this test found, so a failed assertion leaves nothing running (R075).
+  t.after(() => { for (const p of [...found].reverse()) { try { process.kill(Number(p), 'SIGKILL'); } catch { /* gone */ } } child.kill('SIGKILL'); });
+  // Only this test's own processes: descendants of its script process, never another process on the machine (R075).
+  const ppid = (p) => { try { const s = readFileSync(`/proc/${p}/stat`, 'utf8'); return Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[1]); } catch { return undefined; } };
+  const ours = () => {
+    const all = readdirSync('/proc').filter((p) => /^\d+$/.test(p));
+    const mine = new Set([String(child.pid)]);
+    for (let grew = true; grew;) { grew = false; for (const p of all) if (!mine.has(p) && mine.has(String(ppid(p)))) { mine.add(p); grew = true; } }
+    mine.delete(String(child.pid));
+    return [...mine];
+  };
+  const find = (cmd) => ours().find((p) => { try { return readFileSync(`/proc/${p}/cmdline`, 'utf8').replace(/\0/g, ' ').trim() === cmd; } catch { return false; } });
   let shell, front, back;
   for (let i = 0; i < 50 && !(shell && front && back); i++) {
     await new Promise((r) => setTimeout(r, 100));
     shell = find('sh -ic sleep 30 & sleep 20'); front = find('sleep 20'); back = find('sleep 30');
+    for (const p of ours()) found.add(p);
   }
   assert.ok(shell && front && back, 'the pty processes started');
   assert.equal(foregroundGroup(Number(shell)), Number(front), 'the shell (the pane\'s first process) is not in front');
   assert.equal(foregroundGroup(Number(front)), Number(front), 'the foreground job leads its own group');
   assert.notEqual(foregroundGroup(Number(back)), Number(back), 'a background job is not in front');
-  for (const p of [front, back, shell]) { try { process.kill(Number(p), 'SIGKILL'); } catch { /* gone */ } }
 });

@@ -70,11 +70,14 @@ export function herdrDriver(program = 'herdr') {
 /**
  * The terminal's foreground process group for a process on it (field 8 of /proc/<pid>/stat, tpgid), or undefined.
  * It is the pid of the group's leader: the process actually in front, unlike tmux's #{pane_pid} (GML-S11 m2).
+ * It proves only that the group's leader is in front: a child sharing that group (no process group of its own) passes
+ * too, so the empty-prompt screen test is still needed (R075).
  */
 export function foregroundGroup(pid, readStat = (p) => readFileSync(`/proc/${p}/stat`, 'utf8')) {
-  if (!intOf(pid)) return undefined;
+  const n = intOf(pid);
+  if (!n) return undefined;
   try {
-    const stat = readStat(pid);
+    const stat = readStat(n);
     return intOf(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[5]);
   } catch { return undefined; }
 }

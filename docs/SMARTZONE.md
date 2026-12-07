@@ -171,7 +171,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 - **State folder:** `$XDG_STATE_HOME/kitflint-smartzone`, or `~/.local/state/kitflint-smartzone`. It must be a real
   folder you own, mode 0700, with files 0600. Anything else is refused with "State folder is not private".
 - **Typing `/clear` automatically:** that needs the watcher and tmux, on Linux. Start Claude Code inside tmux. It types
-  only when Claude Code itself is in front in its pane, not a program it started. Without a driver, SmartZone saves
+  only when Claude Code leads what is in front in its pane, not a job started in front of it from a shell, and only
+  when its prompt line is empty. A program Claude Code opens in the same terminal, such as an editor, is caught by
+  the empty-prompt check, not the foreground check. Without a driver, SmartZone saves
   the handover and you type `/clear`.
 
 ## What has been tested
