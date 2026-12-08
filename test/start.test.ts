@@ -2,12 +2,12 @@
 // desktop are never used, and no browser is opened.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, removeWhenClosed, startText, writeLaunchPage } from '../src/start.ts';
+import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, removeWhenClosed, startText, sweepLaunchPages, writeLaunchPage } from '../src/start.ts';
 
 const isWindows = process.platform === 'win32';
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -70,6 +70,9 @@ test('U01 the opener is never started for anything but Glance\'s own target (R05
   assert.equal(await openBrowser('http://127.0.0.1:5/#launch=abc', false), false, 'Linux never receives the link');
   assert.equal(await openBrowser('relative/launch.html', false), false);
   assert.equal(await openBrowser('/home/p/anything/launch.html', false), false, 'only a writeLaunchPage folder (R056)');
+  // GML-U01 Fable return: the old page in a hidden folder is never a target, since a snap browser cannot read it.
+  assert.equal(await openBrowser('/home/p/.local/state/kitflint-glance/launch/open-abc123/launch.html', false), false);
+  assert.equal(await openBrowser('/home/p/.x/kitflint-glance-open-abc123/launch.html', false), false, 'no hidden folder on the way');
 });
 
 test('U01 the launch page is removed when the host closes, even if closing fails, with no unhandled rejection (R056)', async () => {
@@ -132,21 +135,57 @@ test('U01 Linux: an existing default board folder open to others is refused (R05
   }
 });
 
-test('U01 Linux: the launch page is private, holds only the link, and is removed (R055 F1)', { skip: isWindows && 'POSIX launch page' }, () => {
+test('U01 Linux: the launch page is private, in a visible folder in the home folder, holds only the link, and is removed (R055 F1; Fable return)', { skip: isWindows && 'POSIX launch page' }, () => {
   const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-page-'));
   try {
-    const parent = join(temp, 'launch');
+    const home = join(temp, 'home');
     const link = 'http://127.0.0.1:5123/#launch=abc_DEF-123';
-    assert.equal(writeLaunchPage(parent, 'http://127.0.0.1:5123/#launch="><script>'), undefined);
-    const page = writeLaunchPage(parent, link)!;
-    assert.ok(page.file.endsWith('/launch.html') && page.file.startsWith(parent + '/open-'));
+    assert.equal(writeLaunchPage(home, link), undefined, 'a missing home folder is never created');
+    assert.equal(existsSync(home), false);
+    mkdirSync(home, { mode: 0o700 });
+    assert.equal(writeLaunchPage(home, 'http://127.0.0.1:5123/#launch="><script>'), undefined);
+    const page = writeLaunchPage(home, link)!;
+    // A snap browser (Ubuntu's default Firefox) reads only non-hidden files in the home folder.
+    assert.match(page.file.slice(home.length), /^\/kitflint-glance-open-[A-Za-z0-9]{6}\/launch\.html$/);
     assert.equal(statSync(page.file).mode & 0o777, 0o600);
     assert.equal(statSync(join(page.file, '..')).mode & 0o777, 0o700);
-    assert.equal(statSync(parent).mode & 0o777, 0o700);
     const html = readFileSync(page.file, 'utf8');
     assert.ok(html.includes('content="0;url=' + link + '"') && html.includes('href="' + link + '"'));
     page.remove();
     assert.equal(existsSync(join(page.file, '..')), false);
+    chmodSync(home, 0o777);
+    assert.equal(writeLaunchPage(home, link), undefined, 'a home folder others can write is refused');
+    chmodSync(home, 0o700);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('U01 Linux: a launch folder left by a killed run is swept at the next start, and nothing else is touched', { skip: isWindows && 'POSIX launch page' }, () => {
+  const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-sweep-'));
+  try {
+    const home = join(temp, 'home');
+    mkdirSync(home, { mode: 0o700 });
+    const now = Date.now();
+    const make = (name: string, files: string[], ageMs: number) => {
+      const folder = join(home, name);
+      mkdirSync(folder, { mode: 0o700 });
+      for (const file of files) writeFileSync(join(folder, file), 'x', { mode: 0o600 });
+      const t = (now - ageMs) / 1000;
+      utimesSync(folder, t, t);
+      return folder;
+    };
+    const stale = make('kitflint-glance-open-aaaaaa', ['launch.html'], 3600_000);
+    const fresh = make('kitflint-glance-open-bbbbbb', ['launch.html'], 60_000);
+    const extra = make('kitflint-glance-open-cccccc', ['launch.html', 'notes.txt'], 3600_000);
+    const other = make('kitflint-glance-open-my-notes', ['launch.html'], 3600_000);
+    const target = make('real-folder', ['launch.html'], 3600_000);
+    symlinkSync(target, join(home, 'kitflint-glance-open-dddddd'));
+    sweepLaunchPages(home, now);
+    assert.equal(existsSync(stale), false, 'the stale page folder is removed');
+    for (const kept of [fresh, extra, target, join(target, 'launch.html')]) assert.equal(existsSync(kept), true, kept);
+    assert.equal(existsSync(other), true, 'a name that is not the exact pattern is kept');
+    assert.equal(lstatSync(join(home, 'kitflint-glance-open-dddddd')).isSymbolicLink(), true, 'a link is never followed or removed');
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

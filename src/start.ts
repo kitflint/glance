@@ -2,9 +2,9 @@
 // run in a terminal, and says in plain words what is happening. Every function here takes its inputs as arguments, so
 // tests never touch the real environment, home folder or desktop.
 import { spawn } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
-import { ensurePrivateFolder, posixChainView, sameCanonicalFor, type ChainView } from './platform.ts';
+import { ensurePrivateFolder, posixChainView, sameCanonicalFor, verifyPosixChain, type ChainView } from './platform.ts';
 
 export type StartArgs = { root?: string; open: boolean };
 
@@ -90,15 +90,31 @@ export function openerCommand(target: string, windows: boolean, systemRoot?: str
     : { command: 'xdg-open', args: [target] };
 }
 
+/** The launch folder's name in the home folder: visible, because a snap browser reads no hidden path there. */
+const launchFolderPrefix = 'kitflint-glance-open-';
+const launchFolderName = /^kitflint-glance-open-[A-Za-z0-9]{6}$/;
+
 /**
- * Linux (R055 F1): writes a 0600 page that moves the browser on to the launch link, in a new 0700 folder inside the
- * private folder `parent`, and returns its path and a remover. The link is checked first, so the page holds nothing
- * else. Undefined when it cannot be written safely.
+ * Linux (R055 F1; GML-U01 Fable return): writes a 0600 page that moves the browser on to the launch link, in a new
+ * 0700 folder with a visible name directly in the home folder, and returns its path and a remover. Ubuntu's default
+ * Firefox is a snap, which can read non-hidden files in the home folder but no hidden folder there and not the
+ * system /tmp. The home folder must already exist and pass the POSIX chain rule (owned by the user, not writable by
+ * others); it is never created. The link is checked first, so the page holds nothing else. Undefined when it cannot
+ * be written safely.
  */
-export function writeLaunchPage(parent: string, link: string, view?: ChainView): { file: string; remove: () => void } | undefined {
-  if (!launchLinkPattern.test(link) || !ensurePrivateFolder(parent, view ?? posixChainView())) return undefined;
+export function writeLaunchPage(home: string, link: string, view?: ChainView): { file: string; remove: () => void } | undefined {
+  if (!launchLinkPattern.test(link) || !home.startsWith('/') || posix.normalize(home) !== home || home === '/' || home.endsWith('/')) return undefined;
+  const segments = home.slice(1).split('/');
+  if (segments.some((segment) => segment.startsWith('.'))) return undefined;
+  const chainView = view ?? posixChainView();
+  if (!verifyPosixChain(segments, chainView).ok) return undefined;
   try {
-    const folder = mkdtempSync(parent + '/open-');
+    const folder = mkdtempSync(home + '/' + launchFolderPrefix);
+    const info = chainView.lstat(folder);
+    if (!info?.isDirectory || info.isSymbolicLink || info.uid !== chainView.uid || (info.mode & 0o077) !== 0) {
+      rmSync(folder, { recursive: true, force: true });
+      return undefined;
+    }
     const file = folder + '/launch.html';
     writeFileSync(file, '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
       + '<meta http-equiv="refresh" content="0;url=' + link + '"><title>Opening Glance</title>'
@@ -109,8 +125,31 @@ export function writeLaunchPage(parent: string, link: string, view?: ChainView):
   }
 }
 
-/** The only Linux opener target: a launch page in a folder made by writeLaunchPage (R056 note). */
-const launchPagePattern = /^\/.+\/open-[A-Za-z0-9]{6}\/launch\.html$/;
+/**
+ * Removes launch folders a killed run left in the home folder (GML-U01 Fable return). Only a real folder (never a
+ * link) with the exact generated name, owned by this user, older than `maxAgeMs`, and holding nothing but
+ * launch.html, is removed. Anything else is left alone. Best effort: it never throws.
+ */
+export function sweepLaunchPages(home: string, now = Date.now(), maxAgeMs = 600_000): void {
+  const uid = process.getuid?.();
+  let names: string[];
+  try { names = readdirSync(home); } catch { return; }
+  for (const name of names) {
+    if (!launchFolderName.test(name)) continue;
+    const folder = home + '/' + name;
+    try {
+      const info = lstatSync(folder);
+      if (!info.isDirectory() || info.isSymbolicLink() || (uid !== undefined && info.uid !== uid) || now - info.mtimeMs <= maxAgeMs) continue;
+      const entries = readdirSync(folder);
+      if (entries.some((entry) => entry !== 'launch.html')) continue;
+      if (entries.length && !lstatSync(folder + '/launch.html').isFile()) continue;
+      rmSync(folder, { recursive: true, force: true });
+    } catch { /* left alone */ }
+  }
+}
+
+/** The only Linux opener target: a launch page in a folder made by writeLaunchPage, with no hidden folder on the way. */
+const launchPagePattern = /^(\/[^/.][^/]*)+\/kitflint-glance-open-[A-Za-z0-9]{6}\/launch\.html$/;
 
 /**
  * Removes the launch page after `ms`, or when the host closes, whether closing succeeded or failed. Both outcomes are

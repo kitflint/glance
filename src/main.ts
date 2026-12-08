@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 import { lstatSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { posix } from 'node:path';
 import { startHost } from './host.ts';
-import { chmodHint, isWindows, lockDirectoryFor, looksLikeRoot, messages, posixOwnerHome, startSupported } from './platform.ts';
-import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, removeWhenClosed, startText, writeLaunchPage } from './start.ts';
+import { chmodHint, isWindows, looksLikeRoot, messages, posixOwnerHome, startSupported } from './platform.ts';
+import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, removeWhenClosed, startText, sweepLaunchPages, writeLaunchPage } from './start.ts';
 
-/** Linux (R055 F1): the private folder for launch pages, beside the lock folder. */
-function launchPageFolder(): string | undefined {
-  let home: string | undefined;
-  try { home = posixOwnerHome(userInfo().homedir); } catch { home = undefined; }
-  return home ? posix.join(posix.dirname(lockDirectoryFor(process.platform, home)), 'launch') : undefined;
+/** Linux (GML-U01 Fable return): launch pages go in the home folder itself, where a snap browser can read them. */
+function launchPageHome(): string | undefined {
+  try { return posixOwnerHome(userInfo().homedir); } catch { return undefined; }
 }
 
 const args = parseStartArgs(process.argv.slice(2));
@@ -46,8 +43,9 @@ if (!startSupported()) {
           if (isWindows) opening = await openBrowser(host.launchUrl, true, process.env.SystemRoot) ? 'opening' : 'not-opened';
           else {
             // The opener gets a private page that holds the link, never the link itself (R055 F1).
-            const folder = launchPageFolder();
-            const page = folder ? writeLaunchPage(folder, host.launchUrl) : undefined;
+            const home = launchPageHome();
+            if (home) sweepLaunchPages(home);
+            const page = home ? writeLaunchPage(home, host.launchUrl) : undefined;
             opening = page && await openBrowser(page.file, false) ? 'opening' : 'not-opened';
             if (page) removeWhenClosed(host.closedPromise, page.remove);
           }
