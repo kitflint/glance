@@ -4,7 +4,7 @@
 //   add --npx to also try `npm install --offline` of the package and `npx --offline kitflint-glance` (cache only)
 // The unpacked package gets this checkout's node_modules through a link, because no download is allowed.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -27,10 +27,30 @@ const allowed = (file) => file === 'package.json' || file === 'README.md' || fil
 const required = ['dist/main.js', 'dist/mcp-main.js', 'dist/mcp-setup.js', 'dist/host.js', 'web/index.html', 'web/app.js',
   'smartzone/ui/view.mjs', 'smartzone/ui/strip.js', 'smartzone/ui/strip.css', 'LICENSE', 'THIRD-PARTY-NOTICES.md'];
 
+// Windows runs npm.cmd and npx.cmd only through cmd.exe. They get one command line with every argument quoted (none
+// may hold a quote), not an argument list with `shell`, which Node deprecates (DEP0190, seen in CI run 10).
+function commandLine(file, argv) {
+  assert(argv.every((a) => !a.includes('"')));
+  return [file, ...argv.map((a) => '"' + a + '"')].join(' ');
+}
+
 function run(file, argv, options = {}) {
   const shell = windows && file.endsWith('.cmd');
-  assert(argv.every((a) => !a.includes('"')));
-  return execFileSync(file, shell ? argv.map((a) => '"' + a + '"') : argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell, ...options });
+  const settings = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options };
+  return shell ? execSync(commandLine(file, argv), settings) : execFileSync(file, argv, settings);
+}
+
+// `npm pack --json` prints an array of one entry in older npm, and an object in npm 12 (CI run 10 on windows-2025):
+// either the entry itself or the entry under the package name. Anything else fails with the keys it found.
+function packInfo(text) {
+  const parsed = JSON.parse(text);
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const info = Array.isArray(parsed) ? parsed[0]
+    : parsed && Array.isArray(parsed.files) ? parsed
+    : parsed && typeof parsed === 'object' && Object.keys(parsed).length === 1 ? one(Object.values(parsed)[0]) : undefined;
+  assert.ok(info && Array.isArray(info.files),
+    'unexpected npm pack --json output; keys: ' + (parsed && typeof parsed === 'object' ? Object.keys(parsed).slice(0, 5).join(', ') : typeof parsed));
+  return info;
 }
 
 async function startAndStop(command, argv, cwd) {
@@ -40,8 +60,7 @@ async function startAndStop(command, argv, cwd) {
   // quoted; none of them can hold a double quote. The whole process tree is ended afterwards (GML-U02, CI npx check).
   const shell = windows && command.endsWith('.cmd');
   const full = [...argv, '--root', board, '--no-open'];
-  assert(full.every((a) => !a.includes('"')));
-  const child = spawn(command, shell ? full.map((a) => '"' + a + '"') : full, { cwd, shell, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, KFG_TEST_SMARTZONE_DIR: join(temp, 'smartzone') } });
+  const child = spawn(shell ? commandLine(command, full) : command, shell ? [] : full, { cwd, shell, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, KFG_TEST_SMARTZONE_DIR: join(temp, 'smartzone') } });
   let out = '', err = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err += d; });
@@ -73,7 +92,7 @@ try {
     rmSync(join(repo, 'dist'), { recursive: true, force: true });
     run(process.execPath, [join(repo, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(repo, 'tsconfig.build.json')]);
     stage = 'package contents';
-    const [info] = JSON.parse(run(npm, ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: repo }));
+    const info = packInfo(run(npm, ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: repo }));
     const files = info.files.map((f) => f.path).sort();
     record.files = files.length;
     record.unpackedSize = info.unpackedSize;
@@ -81,7 +100,8 @@ try {
     assert.deepEqual(stray, [], 'files outside the allow-list');
     for (const file of required) assert.ok(files.includes(file), 'missing ' + file);
     stage = 'pack';
-    const name = JSON.parse(run(npm, ['pack', '--json', '--ignore-scripts', '--pack-destination', temp], { cwd: repo }))[0].filename;
+    const name = packInfo(run(npm, ['pack', '--json', '--ignore-scripts', '--pack-destination', temp], { cwd: repo })).filename;
+    assert.equal(typeof name, 'string', 'npm pack --json gave no file name');
     tgz = join(temp, name);
     if (args.includes('--keep')) cpSync(tgz, join(repo, name));
   }
