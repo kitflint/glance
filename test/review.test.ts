@@ -252,7 +252,7 @@ reviewTest('H02 explicit scoped acceptance persists with captured proof, counts 
   assert.deepEqual(again.report.acceptance, { available: true, accepted: 1, stale: 0, changesRequested: 0 });
   assert.deepEqual(state(again, id), { taskId: id, state: 'accepted', latestReviewId: repeat.id, historicalCount: 2 });
   assert.equal(again.report.counts.open, 0);
-  assert.equal(again.report.counts.inProgress, 1);
+  assert.equal(again.report.counts.inProgress, 0, 'Fable 5.2 decision (v0.3.0): an accepted task leaves the In progress count');
   assert.deepEqual(again.report.milestones, [{ id: group.createdIds.milestoneId, totalTasks: 1, openTasks: 0 }]);
   assert.deepEqual(board.close(), { closed: true });
   const reopened = openBoard(root);
@@ -743,4 +743,41 @@ reviewTest('H15 combined private export can overflow while authenticated current
     assert.deepEqual(responseRecord(JSON.parse(backupJson), 'Decoded backup').snapshot, large.snapshot);
   } finally { await session.host.stop(); }
   assert.deepEqual(files(root), before);
+});
+
+reviewTest('Fable 5.2 decisions (v0.3.0): failing task-level evidence blocks a new acceptance, an earlier acceptance is not rewritten, and status counts leave out accepted tasks', (fixture) => {
+  const { root, board } = fixture();
+  const proof = taskWithProof(board, blank(board), { status: 'In progress' });
+  const taskId = proof.createdIds.taskId!;
+  const failing = change(board, proof, { type: 'evidence.add', fields: { title: 'Task-level failure', scope: 'unit', outcome: 'failed' } });
+  const linked = change(board, failing, { type: 'task.edit', id: taskId, fields: { evidenceIds: [failing.createdIds.evidenceId] } });
+  const refused = board.review(reviewCommand(linked, taskId));
+  code(refused, 'INVALID_INPUT');
+  assert.deepEqual((refused as Failure).error.fields, ['task.evidenceIds']);
+
+  // With passing task-level evidence it is accepted, and an accepted In progress task leaves the In progress count.
+  const passing = change(board, linked, { type: 'evidence.add', fields: { title: 'Task-level pass', scope: 'unit', outcome: 'passed' } });
+  const relinked = change(board, passing, { type: 'task.edit', id: taskId, fields: { evidenceIds: [passing.createdIds.evidenceId] } });
+  assert.equal(relinked.report.counts.inProgress, 1);
+  const accepted = accept(board, relinked, taskId);
+  assert.equal(state(accepted, taskId).state, 'accepted');
+  assert.equal(accepted.report.counts.inProgress, 0, 'an accepted task is not also counted as In progress');
+  assert.equal(accepted.report.counts.open, 0);
+
+  // An acceptance saved before this rule, whose task-level record was not passed, is not made stale by it: the saved
+  // board is rewritten on disk as an older build would have left it, then opened again.
+  assert.deepEqual(board.close(), { closed: true });
+  const old = structuredClone(v2(accepted));
+  const evidenceId = passing.createdIds.evidenceId!;
+  old.evidence.find((item) => item.id === evidenceId)!.outcome = 'failed';
+  const record = old.reviews.at(-1)!;
+  record.basis!.evidence.find((item) => item.id === evidenceId)!.outcome = 'failed';
+  record.basisSha256 = sha(JSON.stringify(record.basis));
+  replaceCurrent(root, JSON.stringify(old));
+  const reopened = openBoard(root);
+  try {
+    const kept = saved(reopened);
+    assert.equal(state(kept, taskId).state, 'accepted');
+    assert.equal(kept.report.acceptance.stale, 0);
+  } finally { assert.deepEqual(reopened.close(), { closed: true }); }
 });

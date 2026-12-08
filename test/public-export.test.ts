@@ -257,7 +257,8 @@ check('P06 current review acceptance and workflow statuses stay independent', (f
   const { report } = ok(board.preparePublicReport(request(saved)));
   assert.deepEqual(report.tasks.map(({ status, review }) => [status, review]),
     [['In progress', 'accepted'], ['Planned', 'unreviewed'], ['Planned', 'stale'], ['Planned', 'changes-requested']]);
-  assert.deepEqual(report.counts, { tasks: 4, open: 3, accepted: 1, inProgress: 1,
+  // Fable 5.2 decision (v0.3.0): the row keeps its status, but an accepted task leaves the workflow-status counts.
+  assert.deepEqual(report.counts, { tasks: 4, open: 3, accepted: 1, inProgress: 0,
     blocked: 0, needsReview: 0, stale: 1, changesRequested: 1 });
 });
 

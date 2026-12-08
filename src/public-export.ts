@@ -126,9 +126,10 @@ function verifyRelationships(report: PublicReport) {
     tasks: tasks.length,
     open: tasks.length - accepted,
     accepted,
-    inProgress: tasks.filter((task) => task.status === 'In progress').length,
-    blocked: tasks.filter((task) => task.status === 'Blocked').length,
-    needsReview: tasks.filter((task) => task.status === 'Needs review').length,
+    // Fable 5.2 decision (v0.3.0): accepted tasks are left out of the workflow-status counts, as on the board.
+    inProgress: tasks.filter((task) => task.status === 'In progress' && task.review !== 'accepted').length,
+    blocked: tasks.filter((task) => task.status === 'Blocked' && task.review !== 'accepted').length,
+    needsReview: tasks.filter((task) => task.status === 'Needs review' && task.review !== 'accepted').length,
     stale: tasks.filter((task) => task.review === 'stale').length,
     changesRequested: tasks.filter((task) => task.review === 'changes-requested').length,
   };

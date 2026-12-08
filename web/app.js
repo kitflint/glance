@@ -651,6 +651,10 @@ function renderReviewSubject(record) {
       issues.push('Link current passed evidence and resolve current nonpassing records for: ' + criterion.requirement);
     }
   }
+  // Fable 5.2 decision (v0.3.0): current evidence linked to the task itself must be passed too.
+  if (task.evidenceIds.some((key) => !superseded.has(key) && byId.get(key)?.outcome !== 'passed')) {
+    issues.push('Resolve the current nonpassing evidence linked to the task.');
+  }
   id('review-decision').querySelector('[value="accepted"]').disabled = issues.length > 0;
   id('review-subject').replaceChildren(
     node('h3', '', task.title),

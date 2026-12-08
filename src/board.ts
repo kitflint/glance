@@ -1632,6 +1632,19 @@ function acceptanceIssue(subject: ReviewBasis): { field: string; message: string
   }
 }
 
+/**
+ * Fable 5.2 decision (8 December 2026, v0.3.0): a new acceptance is also refused while any current evidence record
+ * linked to the task itself is not passed. Checked only when an acceptance is recorded, never by the projection, so an
+ * acceptance recorded before this rule is not made stale by it.
+ */
+function taskEvidenceIssue(subject: ReviewBasis): { field: string; message: string } | undefined {
+  const superseded = new Set(subject.evidence.map(({ supersedesId }) => supersedesId));
+  const outcomes = new Map(subject.evidence.map(({ id, outcome }) => [id, outcome]));
+  if (subject.task.evidenceIds.some((id) => !superseded.has(id) && outcomes.get(id) !== 'passed')) {
+    return { field: 'task.evidenceIds', message: 'Link current passed evidence to each criterion and resolve every current nonpassing record.' };
+  }
+}
+
 function reviewProjection(snapshot: Snapshot, onStale?: (record: ReviewRecord) => void) {
   const latest = new Map<string, ReviewRecord>();
   const counts = new Map<string, number>();
@@ -1684,7 +1697,7 @@ function recordReview(snapshot: ReviewedSnapshot, command: Input): CreatedIds {
   const note = text(command.note, 'note', 1, 2000);
   const subject = reviewBasis(snapshot, task, reviewProjection(snapshot).accepted);
   if (decision === 'accepted') {
-    const issue = acceptanceIssue(subject);
+    const issue = acceptanceIssue(subject) ?? taskEvidenceIssue(subject);
     if (issue) invalid(issue.field, issue.message);
   }
   const reviewId = 'r_' + randomUUID();
@@ -1712,7 +1725,8 @@ function projectReport(snapshot: Snapshot): Report {
       return { id, totalTasks: count, openTasks: open.get(id) ?? 0 };
     });
   };
-  const count = (status: Task['status']) => snapshot.tasks.filter((task) => task.status === status).length;
+  // Fable 5.2 decision (v0.3.0): an accepted task is not also counted under its workflow status, so the counts add up.
+  const count = (status: Task['status']) => snapshot.tasks.filter((task) => task.status === status && !accepted.has(task.id)).length;
   return {
     counts: {
       tasks: snapshot.tasks.length, open: snapshot.tasks.length - accepted.size, inProgress: count('In progress'),
