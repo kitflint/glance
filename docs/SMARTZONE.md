@@ -173,6 +173,10 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 - **Crashes:** if Claude Code crashes or the computer restarts before the handover is verified, the guard goes back
   to waiting; the request was already used, so run `smartzone now <session>` (or `/handover`) to ask again. After it
   is verified, the saved copy waits for you.
+- **Going back to the old chat:** if you reopen the old conversation with `claude --resume` after a handover, its
+  guard starts again from the beginning, so it can ask for a handover again later. Nothing is typed into either
+  session because of this. If the new session had not yet finished its first turn, SmartZone stops waiting for it and
+  types no resume line there.
 - **When something cannot be confirmed:** if the watcher cannot confirm something, it types nothing, and the status
   line says "type /clear".
 - **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is

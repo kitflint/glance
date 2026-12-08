@@ -35,7 +35,7 @@ const cases = {
   PAUSED: [{ pausedFrom: 'ARMED', pauseReason: 'person' }, { type: 'resume', at: s(20) }, 'ARMED'],
   FAILED: [{ failedReason: 'clear not confirmed' }, { type: 'resume', at: s(20) }, 'ARMED'],
   ENDED_PENDING: [{ ...v, endedAt: s(15) }, { type: 'tick', at: s(15 + 86400) }, 'FAILED'],
-  DONE: [{ ...v, newSessionId: sid2 }, { type: 'SessionStart', at: s(20), source: 'resume' }, 'DONE'],
+  DONE: [{ ...v, newSessionId: sid2 }, { type: 'SessionStart', at: s(20), source: 'resume' }, 'ARMED'], // row 19 re-arm (8 December)
 };
 
 test('a crash before the rename leaves the old state at every state, and the event is handled again', (t) => {
@@ -46,7 +46,7 @@ test('a crash before the rename leaves the old state at every state, and the eve
     const start = { ...newGuard(sid), state, ...extra };
     writeJsonAtomic(join(dir, 'guard'), `${sid}.json`, start);
     const crash = { beforeRename: () => { throw new Error('crash'); } };
-    if (state !== 'DONE') {
+    {
       assert.throws(() => applyEvent(dir, sid, event, auto, { hooks: crash }), /crash/, state);
       assert.deepEqual(readGuard(dir, sid), start, `${state}: old state kept after the crash`);
       assert.equal(existsSync(join(dir, 'journal')) && readFileSync(join(dir, 'journal', '2026-12-05.jsonl'), 'utf8').length > 0, false);
@@ -55,7 +55,7 @@ test('a crash before the rename leaves the old state at every state, and the eve
     const r = applyEvent(dir, sid, event, auto);
     assert.equal(r.ok, true);
     assert.equal(readGuard(dir, sid).state, to, `${state} -> ${to}`);
-    if (state !== 'DONE') {
+    {
       assert.equal(readGuard(dir, sid).rev, 1);
       const lines = readFileSync(join(dir, 'journal', `${new Date(event.at).toISOString().slice(0, 10)}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
       assert.equal(lines.at(-1).to, to);

@@ -242,6 +242,13 @@ export function transition(guard, event, ctx = {}) {
       if (['ARMED', 'REQUESTED', 'FAILED'].includes(g.state) && (event.source === 'resume' || event.source === 'startup')) { // row 19
         go('ARMED', `session ${event.source}`);
         resetHandover(g);
+      } else if (['DONE', 'RESUMED'].includes(g.state) && (event.source === 'resume' || event.source === 'startup')) {
+        // Row 19, widened by Joshua on 8 December 2026 as Fable 5.2 recommended: going back to the old chat after a
+        // handover re-arms its guard, so it can be offered a handover again. The new session already holds the claim,
+        // so nothing is withdrawn; from RESUMED the pending resume line (M8) is dropped with newSessionId. Nothing is
+        // typed: a new handover still has to be asked for and verified.
+        go('ARMED', `old session ${event.source}`);
+        resetHandover(g);
       } else if (['VERIFIED', 'CLEAR_PENDING', 'ENDED_PENDING'].includes(g.state) && event.source === 'resume') { // row 20
         if (before(g.lastTurnAt, g.verifiedAt)) { g.endedAt = null; go('CLEAR_PENDING', 'session resumed'); }
         else { withdraw(); go('ARMED', 'session resumed after a new turn'); resetHandover(g); }

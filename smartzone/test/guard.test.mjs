@@ -308,3 +308,32 @@ test('R078 review: M8 is never typed once 15 minutes have passed since the clear
   assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 900) }, auto).actions.filter((a) => a.kind === 'typeM8'), []);
   assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 3600) }, auto).actions.filter((a) => a.kind === 'typeM8'), []);
 });
+
+test('row 19 (Joshua, 8 December 2026, as Fable 5.2 recommended): resuming the old chat re-arms a DONE or RESUMED guard, and the pending resume line is dropped', () => {
+  const linked = { handoverId: hid, requestedAt: s(0), verifiedAt: s(10), blocks: 1, clearedAt: s(15), newSessionId: sid2 };
+  for (const source of ['resume', 'startup']) {
+    const done = transition(at('DONE', linked), { type: 'SessionStart', at: s(400), source }, auto);
+    assert.equal(done.guard.state, 'ARMED', source);
+    assert.equal(done.guard.handoverId, null);
+    assert.equal(done.guard.newSessionId, null);
+    assert.deepEqual(done.actions, [], 'nothing is typed, withdrawn or shown');
+    assert.equal(done.journal.at(-1).to, 'ARMED');
+  }
+  // From RESUMED: the new session never finished a turn, so M8 was still due. After the re-arm no M8 is typed, and
+  // the new session's next Stop no longer reaches this guard as row 16.
+  const resumed = transition(at('RESUMED', linked), { type: 'SessionStart', at: s(60), source: 'resume' }, auto);
+  assert.equal(resumed.guard.state, 'ARMED');
+  assert.equal(resumed.guard.m8SentAt, null);
+  assert.deepEqual(resumed.actions, []);
+  const later = transition(resumed.guard, { type: 'tick', at: s(15 + 200) }, auto);
+  assert.deepEqual(later.actions, [], 'no M8 after the re-arm');
+  const newStop = transition(resumed.guard, { type: 'Stop', at: s(300), sessionId: sid2, stopHookActive: true, ...idle }, auto);
+  assert.equal(newStop.guard.state, 'ARMED');
+  assert.deepEqual(newStop.actions, []);
+  // The re-armed guard asks again under rows 2 to 4, with a new handover id.
+  const asked = transition(resumed.guard, { type: 'Stop', at: s(500), ...idle }, auto);
+  assert.equal(asked.guard.state, 'REQUESTED');
+  assert.equal(asked.actions[0].kind, 'block');
+  // A SessionStart from compaction or a clear is not a resume and leaves DONE alone.
+  for (const source of ['compact', 'clear']) assert.equal(transition(at('DONE', linked), { type: 'SessionStart', at: s(400), source }, auto).guard.state, 'DONE');
+});
