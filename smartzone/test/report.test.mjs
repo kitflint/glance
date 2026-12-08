@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
-import { loadProfiles } from '../core/profiles.mjs';
+import { loadProfiles, modelProfile } from '../core/profiles.mjs';
+import { stepMultiplier } from '../core/cost.mjs';
 import { claudeLogsFolder, reportJson, reportText, weeklyReport } from '../core/report.mjs';
 
 const profiles = loadProfiles(mkdtempSync(join(tmpdir(), 'smartzone-report-state-')));
@@ -103,4 +104,66 @@ test('R078 review: a zero-usage or synthetic line is not a request, so it can ne
   assert.equal(r.total.cold, 1);
   assert.ok(Number.isFinite(r.total.coldExtra) && r.total.coldExtra > 0, String(r.total.coldExtra));
   assert.doesNotMatch(reportText(r), /NaN|no profile/);
+});
+
+// GML-S15 (Fable return): the four counting faults left open by review round 7, each with a test that fails on the old code.
+const usageLine = (id, at, usage, cwd = project) => JSON.stringify({
+  type: 'assistant', isSidechain: false, cwd, timestamp: new Date(now - at * 60000).toISOString(),
+  message: { id, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'REPLY-TEXT' }], usage },
+});
+function sessionIn(root, dirName, name, lines) {
+  const dir = join(root, dirName);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${name}.jsonl`), lines.join('\n') + '\n');
+}
+
+test('GML-S15: a resumed session copies its history into the new log; each reply is counted once, and the copy still marks the gap', async (t) => {
+  const root = logs(t);
+  const history = [reply('m1', 120, { write: 150000 }), reply('m2', 118, { read: 150000, write: 2000 })];
+  session(root, 'a', history);
+  session(root, 'b', [...history, reply('m3', 60, { read: 9998, write: 190000 })]); // resumed 58 minutes later: cold
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  assert.equal(r.total.requests, 3, 'm1 and m2 are not counted again');
+  assert.equal(r.total.sessions, 2);
+  assert.equal(r.total.cold, 1, 'the resume after the gap is still a cold restart');
+  assert.ok(Math.abs(r.total.coldExtra - 22.80019) < 1e-6, String(r.total.coldExtra));
+});
+
+test('GML-S15: a request that writes to both cache lifetimes prices each part at its own rate', async (t) => {
+  const root = logs(t);
+  session(root, 'm', [
+    reply('m1', 120, { write: 150000 }),
+    usageLine('m2', 60, { input_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 300000,
+      cache_creation: { ephemeral_5m_input_tokens: 295000, ephemeral_1h_input_tokens: 5000 } }),
+  ]);
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  const model = modelProfile(profiles, 'claude-opus-5-5');
+  const m = stepMultiplier(model.steps, 300002);
+  const actual = (model.write['5m'] * 295000 + model.write['1h'] * 5000 + 2) * m;
+  const warm = model.read * 300002 * m;
+  assert.equal(r.total.cold, 1);
+  assert.ok(Math.abs(r.total.coldExtra - (actual - warm) / warm) < 1e-9, `${r.total.coldExtra} vs ${(actual - warm) / warm}`);
+});
+
+test('GML-S15: a cold restart on the first request inside the window is counted against the last request before it', async (t) => {
+  const root = logs(t);
+  session(root, 'w', [
+    reply('m0', 8 * 24 * 60, { write: 150000 }),          // 8 days ago: outside the 7-day window
+    reply('m1', 6 * 24 * 60, { read: 9998, write: 190000 }), // 6 days ago: a cold restart after two idle days
+  ]);
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  assert.equal(r.total.requests, 1, 'the request before the window is not counted');
+  assert.equal(r.total.cold, 1);
+});
+
+test('GML-S15: two projects with the same folder name are kept apart', async (t) => {
+  const root = logs(t);
+  const a = process.platform === 'win32' ? 'C:\\Work\\app' : '/work/app';
+  const b = process.platform === 'win32' ? 'D:\\Other\\app' : '/other/app';
+  sessionIn(root, 'C--Work-app', 's1', [usageLine('m1', 30, { input_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 1000 }, a)]);
+  sessionIn(root, 'D--Other-app', 's2', [usageLine('m2', 20, { input_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 1000 }, b)]);
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  assert.deepEqual(r.projects.map((p) => p.name).sort(), ['app', 'app (2)']);
+  assert.deepEqual(r.projects.map((p) => p.sessions), [1, 1]);
+  assert.doesNotMatch(reportText(r), /Work|Other/, 'still the folder name only');
 });

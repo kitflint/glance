@@ -178,6 +178,30 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 - **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is
   held once with its re-caching cost. Pressing Enter again sends it.
 
+## The weekly report
+
+`smartzone report` looks back over your Claude Code session logs (default 7 days; `--days N` up to 999). It reports
+two kinds of cost, both counted in normal messages: cold restarts, and re-reading above the handover line.
+
+- **What it reads:** every session log under `CLAUDE_CONFIG_DIR/projects` (normally `~/.claude/projects`) that changed
+  in that time. It reads them read-only, line by line, and keeps only times, models, usage numbers, message ids and
+  folder names. It writes nothing and uploads nothing.
+- **Logs Claude Code has cleaned up** are not there to count, so a long `--days` covers only the logs that are left.
+- **A cold restart** is a reply after a gap longer than the cache lifetime, where at least half the context was
+  written to cache again. It is costed against the same message sent warm.
+  - The last reply before the window marks the gap for the first reply inside it.
+  - When a reply writes to both the 5-minute and the 1-hour cache, each part is priced at its own rate.
+- **Resumed sessions:** `claude --resume` copies a session's history into a new log. Each reply is counted once, by
+  its message id; a copy only marks the gap.
+- **Not counted:** subagent (sidechain) replies, and the lines Claude Code writes after an error or an interrupt.
+- **Projects:** they are listed by folder name. Two projects with the same folder name are kept apart, as `app` and
+  `app (2)`.
+- **Codex sessions are not included:** their logs give no cache-write figure.
+- **Every figure is an estimate** ("about"). It uses the contract weights and the model profiles. A model with no
+  profile is counted but not costed, and the report says so.
+- **Sharing:** `--share` and `--json` give totals only, with no folder names or paths. The plain output names your
+  project folders, so check it before you paste it anywhere.
+
 ## Codex
 
 - **Reader only:** SmartZone reads Codex rollout files read-only, from the end. It keeps only token counts, the window,
