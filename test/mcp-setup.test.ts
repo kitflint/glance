@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { setupText } from '../src/mcp-setup.ts';
+import { nodeInRange, setupText } from '../src/mcp-setup.ts';
 
 const helper = fileURLToPath(new URL('../src/mcp-setup.ts', import.meta.url));
 const mcpMain = fileURLToPath(new URL('../src/mcp-main.ts', import.meta.url));
@@ -76,4 +76,11 @@ test('the command prints both forms with the real executable and script, and wri
   const extra = spawnSync(process.execPath, [helper, '--root', board, '--write'], { cwd: work, encoding: 'utf8' });
   assert.equal(extra.status, 2);
   assert.deepEqual(readdirSync(work), []);
+});
+
+test('GML-U02 (R4): the supported Node range is ^24.22.1, any Node 24 from 24.22.1 up', () => {
+  for (const ok of ['v24.22.1', 'v24.22.9', 'v24.23.0', 'v24.40.2']) assert.equal(nodeInRange(ok), true, ok);
+  for (const no of ['v24.22.0', 'v24.21.9', 'v24.9.30', 'v26.0.0', 'v25.1.0', 'v22.22.1', 'v24.22', 'v24.22.1-rc.1', '24.22.1', '']) {
+    assert.equal(nodeInRange(no), false, no);
+  }
 });

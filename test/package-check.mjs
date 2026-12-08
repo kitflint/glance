@@ -4,7 +4,7 @@
 //   add --npx to also try `npm install --offline` of the package and `npx --offline kitflint-glance` (cache only)
 // The unpacked package gets this checkout's node_modules through a link, because no download is allowed.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const tgzArg = args.includes('--tgz') ? resolve(args[args.indexOf('--tgz') + 1]) : undefined;
-const tryNpx = args.includes('--npx');
+const strictNpx = args.includes('--strict-npx'); // GML-U02: CI, where "not run" must fail instead of passing
+const tryNpx = args.includes('--npx') || strictNpx;
 const windows = process.platform === 'win32';
 const npm = windows ? 'npm.cmd' : 'npm';
 const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-package-'));
@@ -27,13 +28,20 @@ const required = ['dist/main.js', 'dist/mcp-main.js', 'dist/mcp-setup.js', 'dist
   'smartzone/ui/view.mjs', 'smartzone/ui/strip.js', 'smartzone/ui/strip.css', 'LICENSE', 'THIRD-PARTY-NOTICES.md'];
 
 function run(file, argv, options = {}) {
-  return execFileSync(file, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: windows && file.endsWith('.cmd'), ...options });
+  const shell = windows && file.endsWith('.cmd');
+  assert(argv.every((a) => !a.includes('"')));
+  return execFileSync(file, shell ? argv.map((a) => '"' + a + '"') : argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell, ...options });
 }
 
 async function startAndStop(command, argv, cwd) {
   const board = join(temp, 'board-' + Math.random().toString(36).slice(2));
   mkdirSync(board, { mode: 0o700 });
-  const child = spawn(command, [...argv, '--root', board, '--no-open'], { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, KFG_TEST_SMARTZONE_DIR: join(temp, 'smartzone') } });
+  // Windows runs npx.cmd only through cmd.exe (Node refuses to start a .cmd file without a shell), so each argument is
+  // quoted; none of them can hold a double quote. The whole process tree is ended afterwards (GML-U02, CI npx check).
+  const shell = windows && command.endsWith('.cmd');
+  const full = [...argv, '--root', board, '--no-open'];
+  assert(full.every((a) => !a.includes('"')));
+  const child = spawn(command, shell ? full.map((a) => '"' + a + '"') : full, { cwd, shell, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, KFG_TEST_SMARTZONE_DIR: join(temp, 'smartzone') } });
   let out = '', err = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err += d; });
@@ -52,7 +60,8 @@ async function startAndStop(command, argv, cwd) {
     await style.body?.cancel();
     return out.trim();
   } finally {
-    child.kill();
+    if (shell && child.pid) spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true });
+    else child.kill();
     await new Promise((r) => (child.exitCode !== null || child.signalCode !== null ? r() : child.once('exit', r)));
   }
 }
@@ -109,6 +118,7 @@ try {
       if (/ENOTCACHED|offline|cache mode/i.test(text)) record.npx = 'not run: a dependency is not in the local npm cache, and nothing may be downloaded';
       else throw error;
     }
+    if (strictNpx) assert.equal(record.npx, 'passed', 'with --strict-npx the npx check must run and pass: ' + record.npx);
   }
   console.log(JSON.stringify(record, null, 1));
   console.log('package check passed');

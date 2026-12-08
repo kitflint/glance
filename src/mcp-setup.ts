@@ -8,7 +8,13 @@ import { validRootSyntaxFor } from './platform.ts';
 export type SetupInput = { execPath: string; script: string; root: string; allowWrites: boolean; windows: boolean };
 export type SetupResult = { ok: true; claudeCode: string; desktopJson: string } | { ok: false; message: string };
 
-const supportedNode = 'v24.22.1';
+/** GML-U02 (decision R4): Glance supports ^24.22.1, any Node 24 from 24.22.1 up; 24.22.1 is the lowest tested. */
+export function nodeInRange(version: string): boolean {
+  const m = /^v24\.(\d+)\.(\d+)$/.exec(version);
+  if (!m) return false;
+  const minor = Number(m[1]), patch = Number(m[2]);
+  return minor > 22 || (minor === 22 && patch >= 1);
+}
 
 function quote(value: string, windows: boolean): string | undefined {
   // Windows: backslashes just before the closing quote are doubled, or the last one would escape the quote and the
@@ -54,7 +60,7 @@ function main(argv: string[]): number {
     return 2;
   }
   const notes: string[] = [];
-  if (process.version !== supportedNode) notes.push(`This Node is ${process.version}; Glance is tested with ${supportedNode}. Use that executable's path instead if you have it.`);
+  if (!nodeInRange(process.version)) notes.push(`This Node is ${process.version}; Glance needs Node 24.22.1 or a later Node 24. Use such an executable's path instead if you have one.`);
   if (!existsSync(root)) notes.push('The board folder does not exist yet. Start Glance with it once (npm start -- --root <folder>) before connecting.');
   process.stdout.write([
     'Connect an assistant to this Glance board. Nothing has been changed; copy what you need.',

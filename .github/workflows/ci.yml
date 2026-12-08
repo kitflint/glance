@@ -15,13 +15,19 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # GML-U02 (decision R4): engines is ^24.22.1. Each job runs on 24.22.1, the lowest tested version, and on the newest
+  # Node 24. Node 26 joins only after a job passes on it.
   NODE_VERSION: 24.22.1
   NPM_VERSION: 12.2.2
   PLAYWRIGHT_CORE_VERSION: 1.62.1
 
 jobs:
   windows:
-    name: Windows (windows-2025)
+    name: Windows (windows-2025, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24.22.1', '24']
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -30,12 +36,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ matrix.node }}
+          check-latest: ${{ matrix.node == '24' }}
       - name: Pin npm
         shell: bash
         run: |
           npm install --global "npm@${NPM_VERSION}" --no-audit --no-fund
-          test "$(node --version)" = "v${NODE_VERSION}"
+          # The exact leg must be 24.22.1; the newest leg must be a Node 24 from 24.22.1 up (^24.22.1).
+          if [ "${{ matrix.node }}" = "${NODE_VERSION}" ]; then test "$(node --version)" = "v${NODE_VERSION}"; else node -e "const [a,b,c]=process.versions.node.split('.').map(Number); if (a!==24||b<22||(b===22&&c<1)) process.exit(1)"; fi
+          node --version
           test "$(npm --version)" = "${NPM_VERSION}"
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -45,13 +54,16 @@ jobs:
         run: npm run test:all
       - name: SmartZone tests (GML-S10)
         run: npm run test:smartzone
+      - name: Package from a local file, started with npx (GML-U02; nothing is published)
+        run: node test/package-check.mjs --strict-npx
 
   linux:
-    name: Linux (${{ matrix.runner }})
+    name: Linux (${{ matrix.runner }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-26.04]
+        node: ['24.22.1', '24']
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -60,11 +72,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ matrix.node }}
+          check-latest: ${{ matrix.node == '24' }}
       - name: Pin npm
         run: |
           npm install --global "npm@${NPM_VERSION}" --no-audit --no-fund
-          test "$(node --version)" = "v${NODE_VERSION}"
+          # The exact leg must be 24.22.1; the newest leg must be a Node 24 from 24.22.1 up (^24.22.1).
+          if [ "${{ matrix.node }}" = "${NODE_VERSION}" ]; then test "$(node --version)" = "v${NODE_VERSION}"; else node -e "const [a,b,c]=process.versions.node.split('.').map(Number); if (a!==24||b<22||(b===22&&c<1)) process.exit(1)"; fi
+          node --version
           test "$(npm --version)" = "${NPM_VERSION}"
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
