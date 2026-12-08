@@ -87,6 +87,49 @@ async function scenes(page, scheme) {
   await page.locator('#public-preview').waitFor({ timeout: 8000 });
   await check(page, scheme, 'public report preview');
   await page.getByRole('button', { name: 'Close public report', exact: true }).click();
+
+  // GML-U06 (Fable return): the GitHub panel (not connected), and the recovery and shutdown screens. The two screens
+  // cannot be reached without a damaged board or stopping the host mid-run, so they are shown in place by unhiding
+  // them, and only their own colours are checked.
+  await page.locator('#more-actions').click();
+  await page.getByRole('button', { name: 'GitHub', exact: true }).click();
+  await page.locator('#github-panel').waitFor();
+  await page.waitForFunction(() => document.querySelector('#github-message')?.textContent?.trim() || document.querySelector('#github-content')?.childElementCount);
+  await check(page, scheme, 'GitHub panel, not connected', '#github-panel');
+  await page.getByRole('button', { name: 'Close GitHub', exact: true }).click();
+  for (const [id, scene] of [['recovery', 'recovery screen'], ['shutdown', 'shutdown screen']]) {
+    await page.evaluate((target) => { document.getElementById(target).hidden = false; }, id);
+    await check(page, scheme, scene, '#' + id);
+    await page.evaluate((target) => { document.getElementById(target).hidden = true; }, id);
+  }
+}
+
+/**
+ * GML-U06 (Fable return): the Sessions pop-out window. Document Picture-in-Picture cannot be driven headless, so a
+ * second tab on the host's own origin is emptied to a fresh document and set up with the same preparePopOutDocument
+ * and compact strip the pop-out uses, then checked like any other scene. Like the real pop-out, it has no board
+ * stylesheet, so an unset background is the browser's white.
+ */
+async function popOutScene(context, scheme, origin, token) {
+  const pop = await context.newPage();
+  try {
+    await pop.goto(origin + '/sessions-strip.css', { waitUntil: 'domcontentloaded' });
+    await pop.evaluate(async (token) => {
+      document.documentElement.replaceChildren(document.createElement('head'), document.createElement('body'));
+      for (const name of [...document.documentElement.getAttributeNames()]) document.documentElement.removeAttribute(name);
+      const { mountStrip, preparePopOutDocument } = await import('/sessions-strip.js');
+      const box = preparePopOutDocument(document, location.href);
+      const load = () => fetch('/api/sessions', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }).then((r) => r.json());
+      mountStrip(box, { load, ask: async () => ({ ok: false, message: 'not in this check' }), doc: document, compact: true, popOut: false });
+    }, token);
+    await pop.getByRole('heading', { name: 'big-refactor' }).waitFor({ timeout: 8000 });
+    const page = pop;
+    stage = `${scheme}: Sessions pop-out window`;
+    await page.waitForTimeout(150);
+    results[scheme].push({ scene: 'Sessions pop-out window', failures: await page.evaluate(contrastFailures, null) });
+  } finally {
+    await pop.close();
+  }
 }
 
 try {
@@ -144,6 +187,7 @@ try {
     const canvas = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     assert.equal(canvas === 'rgb(250, 250, 250)', scheme === 'light', `${scheme} canvas is ${canvas}`);
     await scenes(page, scheme);
+    await popOutScene(context, scheme, ready.origin, await page.evaluate(() => sessionStorage.getItem('kitflint.glance.session')));
     assert.deepEqual(errors, []);
     await context.close();
   }

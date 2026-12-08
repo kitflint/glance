@@ -178,6 +178,11 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
 - **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is
   held once with its re-caching cost. Pressing Enter again sends it.
 
+## Light and dark
+
+The Sessions strip in Glance, and its pop-out window, follow the computer's light or dark setting, like the rest of
+Glance. The separate `smartzone --ui` page always stays light.
+
 ## The weekly report
 
 `smartzone report` looks back over your Claude Code session logs (default 7 days; `--days N` up to 999). It reports

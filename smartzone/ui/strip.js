@@ -29,6 +29,24 @@ export function noticeFor(s) {
  * resolves to { ok, message }. `storage` keeps the Hide choice and dismissed pop-ups for this tab. `doc` is the
  * document the strip lives in (the pop-out window has its own); `compact` is the pop-out's smaller layout.
  */
+/**
+ * Sets up the pop-out window's own document: the strip's stylesheet, a title, and the `sessions-window` class that
+ * gives it its own light and dark colours, since the board page's stylesheet is not there (GML-U06 Fable return).
+ * Returns the section the compact strip is mounted in.
+ */
+export function preparePopOutDocument(doc, baseHref) {
+  doc.documentElement.classList.add('sessions-window');
+  const link = doc.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = new URL('/sessions-strip.css', baseHref).href;
+  doc.head.append(link);
+  doc.title = 'SmartZone sessions';
+  const box = doc.createElement('section');
+  box.className = 'sessions';
+  doc.body.append(box);
+  return box;
+}
+
 export function mountStrip(root, { load, ask, storage = window.sessionStorage, intervalMs = 2000, now = () => Date.now(), doc = root.ownerDocument ?? document, compact = false, popOut = true }) {
   const win = doc.defaultView ?? window;
   const el = (tag, className, text) => {
@@ -91,14 +109,7 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
     if (child) { win.documentPictureInPicture.window?.focus(); return; }
     let pip;
     try { pip = await win.documentPictureInPicture.requestWindow({ width: 380, height: 260 }); } catch { return; }
-    const link = pip.document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = new URL('/sessions-strip.css', win.location.href).href;
-    pip.document.head.append(link);
-    pip.document.title = 'SmartZone sessions';
-    const box = pip.document.createElement('section');
-    box.className = 'sessions';
-    pip.document.body.append(box);
+    const box = preparePopOutDocument(pip.document, win.location.href);
     child = mountStrip(box, { load, ask, storage, intervalMs, now, doc: pip.document, compact: true, popOut: false });
     pip.addEventListener('pagehide', () => { child?.stop(); child = undefined; });
   }

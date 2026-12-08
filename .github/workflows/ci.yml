@@ -102,7 +102,8 @@ jobs:
           export KFG_PLAYWRIGHT_ROOT="$RUNNER_TEMP/pw/node_modules/playwright-core"
           export KFG_CHROME_EXECUTABLE=/opt/google/chrome/chrome
           "$KFG_CHROME_EXECUTABLE" --version
-          for journey in journey public-journey review-journey security-journey github-journey github-publication-journey sessions-journey; do
+          # GML-U06 (Fable return): the live journey (GML-U05) and the contrast journey (GML-U06) run here too.
+          for journey in journey public-journey review-journey security-journey github-journey github-publication-journey sessions-journey live-journey contrast-journey; do
             echo "::group::$journey"; node "test/$journey.mjs"; echo "::endgroup::"
           done
           for journey in review-journey security-journey; do
