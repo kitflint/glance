@@ -192,9 +192,11 @@ Glance. The separate `smartzone --ui` page always stays light.
 `smartzone report` looks back over your Claude Code session logs (default 7 days; `--days N` up to 999). It reports
 two kinds of cost, both counted in normal messages: cold restarts, and re-reading above the handover line.
 
-- **What it reads:** every session log under `CLAUDE_CONFIG_DIR/projects` (normally `~/.claude/projects`) that changed
-  in that time. It reads them read-only, line by line, and keeps only times, models, usage numbers, message ids and
-  folder names. It writes nothing and uploads nothing.
+- **What it reads:** every session log on this computer under `CLAUDE_CONFIG_DIR/projects` (normally
+  `~/.claude/projects`) that changed in that time. It reads them read-only, line by line, and keeps only times, models,
+  token counts, message ids and project folders, in memory only. It writes nothing and uploads nothing.
+- **Which token counts:** input, cache read and cache write, with the cache write split into its 5-minute and 1-hour
+  parts when the log gives that split. It does not read output tokens, so the report never shows them.
 - **Logs Claude Code has cleaned up** are not there to count, so a long `--days` covers only the logs that are left.
 - **A cold restart** is a reply after a gap longer than the cache lifetime, where at least half the context was
   written to cache again. It is costed against the same message sent warm.
@@ -203,8 +205,8 @@ two kinds of cost, both counted in normal messages: cold restarts, and re-readin
 - **Resumed sessions:** `claude --resume` copies a session's history into a new log. Each reply is counted once, by
   its message id; a copy only marks the gap.
 - **Not counted:** subagent (sidechain) replies, and the lines Claude Code writes after an error or an interrupt.
-- **Projects:** they are listed by folder name. Two projects with the same folder name are kept apart, as `app` and
-  `app (2)`.
+- **Projects:** they are grouped by their whole folder path and listed by folder name. Two projects with the same
+  folder name are kept apart, as `app` and `app (2)`.
 - **Codex sessions are not included:** their logs give no cache-write figure.
 - **Every figure is an estimate** ("about"). It uses the contract weights and the model profiles. A model with no
   profile is counted but not costed, and the report says so.
