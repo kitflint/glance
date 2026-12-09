@@ -12,7 +12,9 @@ For using it, see the [SmartZone guide](../docs/SMARTZONE.md); for what it store
 - **What it never does:** the core starts no process and makes no network call. Records hold no prompt, reply,
   tool or summary text.
 - **Requirements:** plain ES modules with Node built-ins only, and nothing to install. They are written for Node 18
-  or later, but only Node 24.22.1 has been tested, on Windows 11 and in a Debian 12 container.
+  or later, but only Node 24.22.1 and 24.23.0 (the newest Node 24 at the time) have been tested: both in CI run 11
+  (id 48004523439, 8 December 2026, commit 349e75f) on the windows-2025, ubuntu-24.04 and ubuntu-26.04 runners, and
+  24.22.1 locally on Windows 11 and in a Debian 12 container.
 
 ```sh
 node smartzone/bin/statusline.mjs < status-line.json   # what Claude Code's statusLine command runs
