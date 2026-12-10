@@ -27,6 +27,6 @@ When a create result is unknown, inspect the repository before taking any new ac
 
 Use the publication archive controls only for eligible records. Download and keep the version-bound full private backup before confirming archival. Compact links preserve known created issue identities. See [Publication history and capacity](BACKUP-RECOVERY.md#publication-history-and-capacity).
 
-GitHub operations require explicit actions in the visual board. Glance does not run unattended sync, publish from MCP, commit, merge or deploy. Live checks covered a private test repository owned by an organization, on Windows. Live GitHub on Linux, other account types, organization approval policies and large repositories have not been tested.
+GitHub operations require explicit actions in the visual board. Glance does not run unattended sync, publish from MCP, commit, merge or deploy. Live checks covered a private test repository owned by an organization, on Windows, and on 8 December 2026 on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring. No real Ubuntu desktop login was tested. Other account types, organization approval policies and large repositories have not been tested.
 
 [Back to README](../README.md)

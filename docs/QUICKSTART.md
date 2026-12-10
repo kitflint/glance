@@ -85,7 +85,7 @@ Reload the original tab to reuse its local session. If that tab or the initial e
   - removable drives formatted FAT, exFAT or NTFS.
 
 **GitHub sign-in needs a desktop keyring.**
-- **Where the sign-in is kept:** only in a Secret Service keyring that your session can reach, such as GNOME Keyring or KWallet. Only GNOME Keyring has been tested.
+- **Where the sign-in is kept:** only in a Secret Service keyring that your session can reach, such as GNOME Keyring or KWallet. Only GNOME Keyring has been tested. Live GitHub sign-in was tested on 8 December 2026 on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring; no real Ubuntu desktop login was tested.
 - **No keyring:** over SSH, on a headless server, or in a session without a keyring, GitHub sign-in is not available, and Glance shows **No desktop keyring can be reached from this session**. It never keeps the sign-in in a file.
 - **A locked keyring:** Glance asks you to unlock it.
 - **Unlocking at login:** a keyring unlocked by a normal desktop login has not been tested. The test runs unlocked it by hand.
