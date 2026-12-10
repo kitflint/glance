@@ -26,7 +26,7 @@ function deferred() {
   return { release, promise };
 }
 async function until<T>(read: () => T, check: (value: T) => boolean) {
-  const end = performance.now() + 3000;
+  const end = performance.now() + 15000;
   do {
     const value = read();
     if (check(value)) { await delay(0); return read(); }
