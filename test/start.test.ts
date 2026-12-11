@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import { openBoard } from '../src/board.ts';
 import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, removeWhenClosed, startText, sweepLaunchPages, writeLaunchPage } from '../src/start.ts';
 
 const isWindows = process.platform === 'win32';
@@ -233,6 +235,93 @@ test('U01 npm start with no folder uses the default folder (piped, temporary LOC
   } finally {
     child.kill();
     await new Promise((r) => child.exitCode !== null ? r(undefined) : child.once('exit', r));
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+// R153 follow-up: a refused start prints startHost's fixed reason on the console; every other failure keeps the old line.
+type MainRun = { code: number | null; out: string; err: string; timedOut: boolean };
+
+function runMain(root: string, temp: string, execArgv: string[] = [], limit = 20_000): Promise<MainRun> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [...execArgv, main, '--root', root, '--no-open'], {
+      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      env: { ...process.env, KFG_TEST_SMARTZONE_DIR: join(temp, 'smartzone') },
+    });
+    let out = '', err = '', timedOut = false;
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, limit);
+    child.once('close', (code) => { clearTimeout(timer); resolve({ code, out, err, timedOut }); });
+  });
+}
+
+function seededBoard(): string {
+  const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-refusal-'));
+  const writer = openBoard(temp);
+  try { assert(!('error' in writer.initialize({ kind: 'blank', name: 'Start-up refusal fixture' }))); }
+  finally { assert.deepEqual(writer.close(), { closed: true }); }
+  return temp;
+}
+
+function folderBytes(folder: string) {
+  return Object.fromEntries(readdirSync(folder).sort().map((name) => [name, readFileSync(join(folder, name))]));
+}
+
+function assertRefused(run: MainRun, text: string) {
+  assert.equal(run.timedOut, false, 'the child ended by itself');
+  assert.equal(run.err, text + '\n');
+  assert.equal(run.out, '');
+  assert.equal(run.code, 1);
+}
+
+test('U01 start on an unsupported board version prints the version reason and changes no board file', { timeout: 30_000 }, async () => {
+  const temp = seededBoard();
+  try {
+    const db = new DatabaseSync(join(temp, 'glance.sqlite'));
+    try { db.exec('PRAGMA user_version=2'); } finally { db.close(); }
+    const before = folderBytes(temp);
+    assertRefused(await runMain(temp, temp), 'This Glance cannot open the selected board\'s version.');
+    assert.deepEqual(folderBytes(temp), before);
+  } finally {
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test('U01 start on a missing board folder prints the folder reason and creates nothing', { timeout: 30_000 }, async () => {
+  const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-refusal-'));
+  try {
+    assertRefused(await runMain(join(temp, 'missing'), temp), 'The selected board directory is unavailable or unwritable.');
+    assert.deepEqual(readdirSync(temp), []);
+  } finally {
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test('U01 start on a board another program holds prints the busy reason', { timeout: 30_000 }, async () => {
+  const temp = seededBoard();
+  const holder = new DatabaseSync(join(temp, 'glance.sqlite'));
+  try {
+    holder.exec('BEGIN EXCLUSIVE');
+    assertRefused(await runMain(temp, temp), 'The selected board is busy. Try again when the other program has finished.');
+  } finally {
+    try { holder.exec('ROLLBACK'); } catch { /* no transaction was open */ } finally { holder.close(); }
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test('U01 any other start failure keeps the fixed line and never prints the error text', { timeout: 30_000 }, async () => {
+  const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-refusal-'));
+  // Without changing src: the child's page files cannot be read, so startHost rejects with a message that holds a path.
+  const fault = 'const p = process.getBuiltinModule("node:fs/promises");'
+    + 'p.readFile = async () => { throw new Error("EACCES: permission denied, open /private/glance-fault-path/index.html"); };'
+    + 'process.getBuiltinModule("node:module").syncBuiltinESMExports();';
+  try {
+    const run = await runMain(temp, temp, ['--import', 'data:text/javascript,' + encodeURIComponent(fault)]);
+    assertRefused(run, 'Glance could not start or confirm shutdown.');
+    assert.doesNotMatch(run.err, /glance-fault-path|EACCES/);
+    assert.deepEqual(readdirSync(temp), []);
+  } finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

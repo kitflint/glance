@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { lstatSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { startHost } from './host.ts';
+import { startHost, startRefusals } from './host.ts';
 import { chmodHint, isWindows, looksLikeRoot, messages, posixOwnerHome, startSupported } from './platform.ts';
 import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, removeWhenClosed, startText, sweepLaunchPages, writeLaunchPage } from './start.ts';
 
@@ -31,8 +31,10 @@ if (!startSupported()) {
     console.error('Choose a folder instead: ' + messages.usage);
     process.exitCode = 1;
   } else {
+    let started = false;
     try {
       const host = await startHost(root);
+      started = true;
       const stop = () => { void host.stop().catch(() => { process.exitCode = 1; }); };
       process.once('SIGINT', stop);
       process.once('SIGTERM', stop);
@@ -58,8 +60,11 @@ if (!startSupported()) {
         process.removeListener('SIGINT', stop);
         process.removeListener('SIGTERM', stop);
       }
-    } catch {
-      console.error('Glance could not start or confirm shutdown.');
+    } catch (error) {
+      // R153: a refused start says why, but only with one of startHost's fixed texts; deeper messages may hold a path.
+      const fixed: readonly string[] = Object.values(startRefusals);
+      const refusal = !started && error instanceof Error && fixed.includes(error.message) ? error.message : undefined;
+      console.error(refusal ?? 'Glance could not start or confirm shutdown.');
       process.exitCode = 1;
     }
   }

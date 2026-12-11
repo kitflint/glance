@@ -63,6 +63,13 @@ const failureStatus: Record<Failure['error']['code'], number> = {
   IO_NOT_COMMITTED: 500, IO_OUTCOME_UNKNOWN: 500, CLOSED: 503,
 };
 
+/** The three fixed start-up refusals of startHost; src/main.ts prints exactly these and no other error text. */
+export const startRefusals = Object.freeze({
+  busy: 'The selected board is busy. Try again when the other program has finished.',
+  version: 'This Glance cannot open the selected board\'s version.',
+  folder: 'The selected board directory is unavailable or unwritable.',
+});
+
 type Host = { origin: string; launchUrl: string; closedPromise: Promise<void>; stop: () => Promise<void> };
 type BoardState = 'UNINITIALIZED' | 'READY' | 'RECOVERY_ONLY';
 type Body = { value: unknown; bytes: number };
@@ -169,9 +176,9 @@ export async function startHost(root: string, options?: {
     const initial = board.read();
     if ('error' in initial && initial.error.code !== 'RECOVERY_REQUIRED' && initial.error.code !== 'IO_OUTCOME_UNKNOWN') {
       if (initial.error.code === 'BOARD_BUSY') {
-        startRefusal = 'The selected board is busy. Try again when the other program has finished.';
+        startRefusal = startRefusals.busy;
       } else if (initial.error.code === 'UNSUPPORTED_VERSION') {
-        startRefusal = 'This Glance cannot open the selected board\'s version.';
+        startRefusal = startRefusals.version;
       }
       throw new Error('The selected board could not be opened.');
     }
@@ -184,7 +191,7 @@ export async function startHost(root: string, options?: {
     await access(root, constants.W_OK);
   } catch {
     board.close();
-    throw new Error(startRefusal ?? 'The selected board directory is unavailable or unwritable.');
+    throw new Error(startRefusal ?? startRefusals.folder);
   }
 
   let origin: string;
