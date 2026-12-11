@@ -249,6 +249,66 @@ hostTest('partial headers count toward the socket cap and release on close', asy
   }
 });
 
+// R146 item 12: the three refusals below had no test that asked for their code.
+hostTest('an unsupported Expect header gets 417 EXPECTATION_REFUSED without a change', async (t, fixture) => {
+  const host = await fixture.open();
+  const emptyRoot = readdirSync(fixture.root);
+  const page = await exchange(host.origin, '/', { headers: { Expect: 'x-unsupported' } });
+  assert.equal(page.status, 417);
+  assert.equal(json(page).error.code, 'EXPECTATION_REFUSED');
+  const headers = await session(host);
+  const write = await post(host.origin, '/api/initialize', { ...headers, Expect: 'x-unsupported' }, { kind: 'sample' });
+  assert.equal(write.status, 417);
+  assert.equal(json(write).error.code, 'EXPECTATION_REFUSED');
+  assert.deepEqual(json(await exchange(host.origin, '/api/board', { headers })), { ok: true, initialized: false });
+  assert.deepEqual(readdirSync(fixture.root), emptyRoot);
+});
+
+hostTest('an unfinished request past the request time limit gets 408 REQUEST_TIMEOUT without a change', async (t, fixture) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const host = await fixture.open();
+  const emptyRoot = readdirSync(fixture.root);
+  const headers = await session(host);
+  const [partial] = await openPartialBatch(host.origin, headers, 1, t.signal);
+  try {
+    await partial.ready; // the host has dispatched the request and started its 5000 ms request timer
+    let data = '';
+    const answered = new Promise<void>((resolve) => {
+      partial.socket.on('data', (chunk: Buffer) => {
+        data += chunk.toString('utf8');
+        if (data.includes('REQUEST_TIMEOUT')) resolve();
+      });
+      partial.socket.once('close', () => resolve());
+    });
+    t.mock.timers.tick(5000);
+    await answered;
+    t.signal.throwIfAborted();
+    assert.match(data, /^HTTP\/1\.1 408 /);
+    assert.equal(JSON.parse(data.slice(data.indexOf('\r\n\r\n') + 4)).error.code, 'REQUEST_TIMEOUT');
+  } finally {
+    partial.socket.destroy();
+    await partial.closed;
+  }
+  assert.deepEqual(json(await exchange(host.origin, '/api/board', { headers })), { ok: true, initialized: false });
+  assert.deepEqual(readdirSync(fixture.root), emptyRoot);
+});
+
+hostTest('a launch code offered after its expiry but before the listener closes gets 401 LAUNCH_REFUSED', async (t, fixture) => {
+  const host = await fixture.open();
+  const emptyRoot = readdirSync(fixture.root);
+  const code = launchCode(host);
+  // The host compares performance.now() with its expiry; moving that clock leaves the expiry timer (and so the
+  // listener) untouched, which reaches the state between expiry and the listener's close.
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, 'now', () => now() + 120_000);
+  const refused = await post(host.origin, '/api/session', { Origin: host.origin }, { launchCode: code });
+  assert.equal(refused.status, 401);
+  assert.equal(json(refused).error.code, 'LAUNCH_REFUSED');
+  await host.closedPromise;
+  await assert.rejects(post(host.origin, '/api/session', { Origin: host.origin }, { launchCode: code }), { code: 'ECONNREFUSED' });
+  assert.deepEqual(readdirSync(fixture.root), emptyRoot);
+});
+
 hostTest('Quit with a partial change drains or closes the exact sockets without a commit', async (t, fixture) => {
   const host = await fixture.open();
   const headers = await session(host);
