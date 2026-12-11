@@ -163,9 +163,16 @@ export async function startHost(root: string, options?: {
   const githubSession = randomBytes(32).toString('base64url');
   let boardState: BoardState;
   let recoveryFailure: Failure | undefined;
+  // R146 item 6: a busy board or an unsupported board version gets its own message, not the folder one.
+  let startRefusal: string | undefined;
   try {
     const initial = board.read();
     if ('error' in initial && initial.error.code !== 'RECOVERY_REQUIRED' && initial.error.code !== 'IO_OUTCOME_UNKNOWN') {
+      if (initial.error.code === 'BOARD_BUSY') {
+        startRefusal = 'The selected board is busy. Try again when the other program has finished.';
+      } else if (initial.error.code === 'UNSUPPORTED_VERSION') {
+        startRefusal = 'This Glance cannot open the selected board\'s version.';
+      }
       throw new Error('The selected board could not be opened.');
     }
     if ('error' in initial && initial.error.code === 'RECOVERY_REQUIRED') {
@@ -177,7 +184,7 @@ export async function startHost(root: string, options?: {
     await access(root, constants.W_OK);
   } catch {
     board.close();
-    throw new Error('The selected board directory is unavailable or unwritable.');
+    throw new Error(startRefusal ?? 'The selected board directory is unavailable or unwritable.');
   }
 
   let origin: string;

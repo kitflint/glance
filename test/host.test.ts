@@ -309,6 +309,44 @@ hostTest('a launch code offered after its expiry but before the listener closes 
   assert.deepEqual(readdirSync(fixture.root), emptyRoot);
 });
 
+// R146 item 6: a refused start says why; the board files stay byte for byte as they were.
+function boardBytes(root: string) {
+  return Object.fromEntries(readdirSync(root).sort().map((name) => [name, readFileSync(join(root, name))]));
+}
+
+function seedBoard(root: string) {
+  const writer = openBoard(root);
+  try { assert(!('error' in writer.initialize({ kind: 'blank', name: 'Start-up fixture' }))); }
+  finally { assert.deepEqual(writer.close(), { closed: true }); }
+}
+
+hostTest('start-up on a busy board is refused with the busy message and changes no board file', async (t, fixture) => {
+  seedBoard(fixture.root);
+  const before = boardBytes(fixture.root);
+  // As readonly.test.ts: SQLite reports the board busy (SQLITE_BUSY) on the first read.
+  t.mock.method(SqliteStore.prototype, 'capture', () => {
+    throw Object.assign(new Error('Synthetic SQLite fault'), { errcode: 5 });
+  });
+  await assert.rejects(fixture.open(), { message: 'The selected board is busy. Try again when the other program has finished.' });
+  assert.deepEqual(boardBytes(fixture.root), before);
+});
+
+hostTest('start-up on an unsupported board version is refused with the version message and changes no board file', async (t, fixture) => {
+  seedBoard(fixture.root);
+  const db = new DatabaseSync(join(fixture.root, 'glance.sqlite'));
+  try { db.exec('PRAGMA user_version=2'); } finally { db.close(); }
+  const before = boardBytes(fixture.root);
+  await assert.rejects(fixture.open(), { message: 'This Glance cannot open the selected board\'s version.' });
+  assert.deepEqual(boardBytes(fixture.root), before);
+});
+
+hostTest('start-up on a missing board folder keeps the folder message and creates nothing', async (t, fixture) => {
+  const started = startHost(join(fixture.root, 'missing'));
+  started.then((host) => host.stop(), () => {});
+  await assert.rejects(started, { message: 'The selected board directory is unavailable or unwritable.' });
+  assert.deepEqual(readdirSync(fixture.root), []);
+});
+
 hostTest('Quit with a partial change drains or closes the exact sockets without a commit', async (t, fixture) => {
   const host = await fixture.open();
   const headers = await session(host);
