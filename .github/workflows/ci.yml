@@ -118,7 +118,7 @@ jobs:
           export KFG_CHROME_EXECUTABLE=/opt/google/chrome/chrome
           "$KFG_CHROME_EXECUTABLE" --version
           # GML-U06 (Fable return): the live journey (GML-U05) and the contrast journey (GML-U06) run here too.
-          for journey in journey public-journey review-journey security-journey github-journey github-publication-journey sessions-journey live-journey contrast-journey recovery-journey; do
+          for journey in journey public-journey review-journey security-journey github-journey github-publication-journey sessions-journey live-journey contrast-journey recovery-journey sessions-hold-journey; do
             echo "::group::$journey"; node "test/$journey.mjs"; echo "::endgroup::"
           done
           for journey in review-journey security-journey; do
