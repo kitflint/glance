@@ -62,6 +62,9 @@ const previousTimeoutMs = (() => {
 
 const previousOutputLimit = 64 * 1024;
 
+/** After the previous command exits, output still in the pipe gets at most this long (R146 item 5). */
+const previousSettleMs = 100;
+
 /**
  * Runs the person's previous command with the same input and returns its first non-empty line, or undefined. On the
  * time limit the whole process tree is ended, not just the shell: on Linux and macOS the command leads its own process
@@ -79,7 +82,8 @@ function runPrevious(command, raw, cwd) {
     } catch { resolve(undefined); return; }
     let out = '';
     let done = false;
-    const finish = (value) => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
+    let settle;
+    const finish = (value) => { if (!done) { done = true; clearTimeout(timer); clearTimeout(settle); resolve(value); } };
     const timer = setTimeout(() => {
       finish(undefined);
       endTree(child.pid, windows);
@@ -89,7 +93,19 @@ function runPrevious(command, raw, cwd) {
     child.on('error', () => finish(undefined));
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => { if (out.length < previousOutputLimit) out += chunk; });
-    child.on('close', (code) => finish(code === 0 ? out.split(/\r?\n/).find((line) => line.trim())?.trim() : undefined));
+    // Finished when the command exits, not on 'close': 'close' waits for every process holding its output, and a
+    // background process the command left behind could hold it until the time limit (R146 item 5). Output still in the
+    // pipe gets a short wait; then the pipes are let go, as on the time limit. The command itself is not ended.
+    child.on('exit', (code) => {
+      if (done) return;
+      const settled = () => {
+        if (done) return;
+        finish(code === 0 ? out.split(/\r?\n/).find((line) => line.trim())?.trim() : undefined);
+        child.stdout.destroy(); child.stdin.destroy(); child.unref();
+      };
+      settle = setTimeout(settled, previousSettleMs);
+      child.once('close', settled);
+    });
     child.stdin.on('error', () => {});
     child.stdin.end(raw);
   });

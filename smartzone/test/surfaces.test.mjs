@@ -142,6 +142,37 @@ test('R076 C7: a previous command past its time limit is ended with every proces
   assert.equal(left, 0, 'no process of the slow command is left');
 });
 
+// R146 item 5: a previous command that prints its line, exits 0 and leaves a background process holding its output.
+// The background process is a system tool that ends by itself after about 3 s (ping -n 4 waits about 3 s; sleep 3).
+const leavesChild = process.platform === 'win32'
+  ? 'more >NUL & echo THEIRS & start "" /b ping -n 4 127.0.0.1'
+  : 'cat >/dev/null; echo THEIRS; sleep 3 &';
+
+test('R146 item 5 a: a previous command that exits while a background process holds its output is shown at once', async (t) => {
+  const { dir, env } = tempState(t);
+  const { config, settingsPath } = userSettings(t, leavesChild);
+  assert.equal(install({ settingsPath, folder: dir }).ok, true);
+  const started = Date.now();
+  const r = run({ ...env, CLAUDE_CONFIG_DIR: config, SMARTZONE_PREVIOUS_TIMEOUT_MS: '5000' }, input(dir));
+  const took = Date.now() - started;
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}THEIRS$/);
+  assert.ok(took < 2500, `the status line ended in ${took} ms, well before the 5000 ms time limit`);
+  // The background process ends by itself about 3 s after it started (before the status line ended); wait for it, since
+  // on Windows a folder that a running process uses as its current folder cannot be removed.
+  await new Promise((res) => setTimeout(res, 4000));
+});
+
+test('R146 item 5 b: the line of an ordinary previous command that exits at once is not lost', (t) => {
+  const { dir, env } = tempState(t);
+  const last = process.platform === 'win32' ? 'more >NUL & echo LAST' : "cat >/dev/null; printf 'LAST'";
+  const { config, settingsPath } = userSettings(t, last);
+  assert.equal(install({ settingsPath, folder: dir }).ok, true);
+  const r = run({ ...env, CLAUDE_CONFIG_DIR: config }, input(dir));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}LAST$/);
+});
+
 test('R078 review: the status line never runs taskkill from a path relative to the current folder', () => {
   const src = readFileSync(fileURLToPath(new URL('../bin/statusline.mjs', import.meta.url)), 'utf8');
   assert.equal(src.includes("'C:\\Windows'"), false, 'a single backslash would make C:Windows, a drive-relative path');
