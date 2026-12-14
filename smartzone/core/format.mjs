@@ -15,7 +15,7 @@ export function bar(fraction, cells = 5) {
 }
 
 const ageOf = (iso, now) => {
-  const minutes = Math.floor((now - Date.parse(iso)) / 60000);
+  const minutes = Math.max(0, Math.floor((now - Date.parse(iso)) / 60000));
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
 };
 

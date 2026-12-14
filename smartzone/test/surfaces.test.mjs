@@ -228,3 +228,20 @@ test('a stale reading is shown as No reading yet with its age', (t) => {
   assert.equal(r.record.state, 'No reading yet');
   assert.match(present(r.record, { now: base + 5 * 60000 }).text, /No reading yet \(last reading 5 min old\)/);
 });
+
+test('a stale reading dated a little in the future shows 0 min old, never a negative age', (t) => {
+  const { dir, env } = tempState(t);
+  const base = Date.now() - 5 * 60000;
+  const at = (m) => new Date(base + m * 60000).toISOString();
+  const statusline = input(dir, { prompt_cache: { ttl: '1h', expires_at: Math.floor(base / 1000) + 3600, warm: true } });
+  ingest('statusline', statusline, { env, now: at(0) });
+  ingest('UserPromptSubmit', { session_id: sid, cwd: dir }, { env, now: at(1) });
+  const r = ingest('Stop', { session_id: sid, cwd: dir }, { env, now: at(2) });
+  assert.equal(r.record.state, 'No reading yet');
+  const last = Date.parse(r.record.cache.lastRequestAt);
+  for (const early of [30000, 5 * 60000]) {
+    const text = present(r.record, { now: last - early }).text;
+    assert.ok(text.includes('(last reading 0 min old)'), text);
+    assert.doesNotMatch(text, /-\d+ min/);
+  }
+});
