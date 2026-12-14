@@ -247,8 +247,9 @@ try {
   const edited = await editGoal(page, accepted, 'A newer saved goal');
   assert.equal(edited.report.acceptance.stale, 1);
   await submit(review).click();
-  await review.getByText('The board changed.', { exact: false }).waitFor();
-  assert.equal(await review.getByLabel('Review note').inputValue(), 'Draft note conflict');
+  // R170 C7: the message tells the person to copy their text first, since reopening resets the form.
+  await review.getByText('The board changed. Copy your review text, then close this review and reopen it to confirm against the latest revision.', { exact: true }).waitFor();
+  assert.equal(await review.getByLabel('Review note').inputValue(), 'Draft note conflict', 'the review draft is still there while the message shows');
   assert(await submit(review).isDisabled());
   assert.equal(await review.getByRole('checkbox').isChecked(), false);
   assert.equal(await review.getByRole('button', { name: 'Reapply draft' }).count(), 0);

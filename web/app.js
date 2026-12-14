@@ -752,7 +752,7 @@ async function saveReview(event) {
       record.mode = 'blocked';
       accept(error.current);
       reviewSavedHistory(record, confirmed);
-      reviewMessage('The board changed. Close this review and reopen it to confirm against the latest revision.');
+      reviewMessage('The board changed. Copy your review text, then close this review and reopen it to confirm against the latest revision.');
     } else if (error instanceof RequestFailure && (error.code === 'RECOVERY_REQUIRED' || error.status === 401)) {
       record.mode = 'blocked';
       handleReadFailure(error);
