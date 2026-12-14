@@ -332,3 +332,85 @@ test('R078 review: the guard says CLEAR_SENT for this handover before /clear is 
   assert.deepEqual(w.run({ drivers: { fake, manual: manualDriver } }), [{ sessionId: A, decision: 'typed /clear' }]);
   assert.deepEqual(seen, [['/clear', 'CLEAR_SENT', hid]]);
 });
+
+// A RESUMED guard for A whose new session B is in the same pane (as the M8 tests above), stalled for over 3 minutes.
+function resumedWorld(t, recordB = {}) {
+  const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
+  const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't1' }, ...recordB };
+  writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, r);
+  return w;
+}
+
+test('R170 B13: an unreadable process start time is a refusal, and nothing is typed or recorded', (t) => {
+  for (const [name, started] of [['no start time', undefined], ['a key with no time', { key: 'x' }], ['a time that is not a number', { at: NaN, key: 'x' }]]) {
+    const w = world(t);
+    const log = w.run({ startTimeOf: () => started });
+    assert.deepEqual(log, [{ sessionId: A, decision: 'manual', reason: 'process start time unreadable' }], name);
+    assert.equal(w.typed.length, 0, name);
+    assert.equal(existsSync(join(w.dir, 'starts', `${A}.json`)), false, `${name}: no start file`);
+    assert.equal(readGuard(w.dir, A).state, 'CLEAR_PENDING', `${name}: guard unchanged`);
+  }
+});
+
+test('R170 B14: with no start file, a process that started up to 2 s after its pid was seen is accepted, 1 ms more is not', (t) => {
+  const seen = now - 60000; // world()'s process.claudePidSeenAt
+  const edge = world(t);
+  assert.deepEqual(edge.run({ startTimeOf: () => ({ key: 'st-edge', at: seen + 2000 }) }), [{ sessionId: A, decision: 'typed /clear' }]);
+  assert.deepEqual(edge.typed, [['t1', '/clear']]);
+  const kept = readJsonPrivate(join(edge.dir, 'starts', `${A}.json`));
+  assert.equal(kept.key, 'st-edge'); assert.equal(kept.startedAt, new Date(seen + 2000).toISOString()); assert.equal(kept.seenAt, new Date(seen).toISOString());
+  const over = world(t);
+  assert.deepEqual(over.run({ startTimeOf: () => ({ key: 'st-over', at: seen + 2001 }) }), [{ sessionId: A, decision: 'manual', reason: 'a different process now has this pid' }]);
+  assert.equal(over.typed.length, 0);
+  assert.equal(existsSync(join(over.dir, 'starts', `${A}.json`)), false, 'no start file');
+});
+
+test('R170 B9: M8 after a resume waits for an empty input line, an idle terminal and no usage limit', (t) => {
+  const cases = [
+    ['a draft in the input line', (w) => { w.screen.empty = false; }, {}, 'a draft is in the input line'],
+    ['a busy terminal', (w) => { w.screen.inspect.activity = 'working'; }, {}, 'terminal is not idle'],
+    ['the new session at its five-hour limit', () => {}, { planLimits: { fiveHourPct: 100 } }, 'usage limit reached'],
+    ['the new session at its seven-day limit', () => {}, { planLimits: { sevenDayPct: 100 } }, 'usage limit reached'],
+  ];
+  for (const [name, change, recordB, reason] of cases) {
+    const w = resumedWorld(t, recordB);
+    change(w);
+    assert.deepEqual(w.run(), [{ sessionId: A, decision: 'refused M8', reason }], name);
+    assert.equal(w.typed.length, 0, `${name}: nothing typed`);
+  }
+  // The same world with nothing in the way types M8, so each case above was refused for its own reason.
+  const ready = resumedWorld(t);
+  assert.deepEqual(ready.run(), [{ sessionId: A, decision: 'typed M8' }]);
+});
+
+test('R170 B11: a pause of the new session that lands during the pass stops M8', (t) => {
+  const w = resumedWorld(t);
+  const fake = {
+    name: 'fake',
+    // The person pauses B while the driver is being read, after the pass began.
+    inspect: () => { writeJsonAtomic(join(w.dir, 'guard'), `${B}.json`, { ...newGuard(B), state: 'PAUSED', pausedFrom: 'ARMED' }); return { ...w.screen.inspect }; },
+    inputEmpty: () => true,
+    typeLine: (id, text) => { w.typed.push([id, text]); return true; },
+  };
+  assert.deepEqual(w.run({ drivers: { fake, manual: manualDriver } }), [{ sessionId: A, decision: 'refused M8', reason: 'paused' }]);
+  assert.equal(w.typed.length, 0);
+});
+
+test('R170 B12: the driver is asked about the session own terminal id, and an id it does not know is refused', (t) => {
+  const make = (w, known, asked) => ({
+    name: 'fake',
+    inspect: (id) => { asked.push(['inspect', id]); return id === known ? { ...w.screen.inspect } : undefined; },
+    inputEmpty: (id) => { asked.push(['inputEmpty', id]); return id === known ? true : undefined; },
+    typeLine: (id, text) => { w.typed.push([id, text]); return id === known; },
+  });
+  const right = world(t, { record: { terminal: { driver: 'fake', id: 't7' } } });
+  const askedRight = [];
+  assert.deepEqual(right.run({ drivers: { fake: make(right, 't7', askedRight), manual: manualDriver } }), [{ sessionId: A, decision: 'typed /clear' }]);
+  assert.deepEqual(askedRight, [['inspect', 't7'], ['inputEmpty', 't7']]);
+  assert.deepEqual(right.typed, [['t7', '/clear']]);
+  const wrong = world(t, { record: { terminal: { driver: 'fake', id: 't8' } } });
+  const askedWrong = [];
+  assert.deepEqual(wrong.run({ drivers: { fake: make(wrong, 't7', askedWrong), manual: manualDriver } }), [{ sessionId: A, decision: 'manual', reason: 'driver refused or unreadable' }]);
+  assert.deepEqual(askedWrong, [['inspect', 't8']]);
+  assert.equal(wrong.typed.length, 0);
+});
