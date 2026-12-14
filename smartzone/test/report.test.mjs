@@ -106,6 +106,20 @@ test('R078 review: a zero-usage or synthetic line is not a request, so it can ne
   assert.doesNotMatch(reportText(r), /NaN|no profile/);
 });
 
+test('R170 B3: the average cold restart counts only the restarts that could be priced', async (t) => {
+  const root = logs(t);
+  session(root, 'p', [
+    reply('m1', 200, { write: 150000 }),                                      // the session's first request
+    reply('m2', 140, { read: 9998, write: 190000 }),                          // 60 minutes later: cold, priced (as m3 in the first test)
+    reply('m3', 80, { read: 10, write: 5000, model: 'claude-future-9' }),     // 60 minutes later: cold, no profile, not priced
+  ]);
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  assert.equal(r.total.cold, 2);
+  assert.ok(Math.abs(r.total.coldExtra - 22.80019) < 1e-6, String(r.total.coldExtra));
+  assert.match(reportText(r), /Cold restarts: 2,/);
+  assert.match(reportText(r), /average cold restart cost 24× a normal message/);
+});
+
 // GML-S15 (Fable return): the four counting faults left open by review round 7, each with a test that fails on the old code.
 const usageLine = (id, at, usage, cwd = project) => JSON.stringify({
   type: 'assistant', isSidechain: false, cwd, timestamp: new Date(now - at * 60000).toISOString(),

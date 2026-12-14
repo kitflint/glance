@@ -77,7 +77,7 @@ export async function requestsOf(path, since) {
 /** Works out one session's cold restarts and its re-reading above the handover line. */
 export function analyseSession(requests, { profiles, user = {} }) {
   const cc = claudeCodeProfile(profiles);
-  const out = { requests: 0, cold: 0, coldExtra: 0, above: 0, aboveExtra: 0, unknownModel: false, assumedWindow: false };
+  const out = { requests: 0, cold: 0, coldPriced: 0, coldExtra: 0, above: 0, aboveExtra: 0, unknownModel: false, assumedWindow: false };
   let lastTtl;
   for (let i = 0; i < requests.length; i += 1) {
     const q = requests[i];
@@ -101,6 +101,7 @@ export function analyseSession(requests, { profiles, user = {} }) {
     if (prev && gap > life && q.cacheWrite >= 0.5 * q.context) {
       out.cold += 1;
       if (priced && q.context > 0) {
+        out.coldPriced += 1; // the average cold restart divides by these only (R170 B3)
         const actual = (writeCost + model.read * q.cacheRead + q.input) * m;
         const warm = model.read * q.context * m;
         out.coldExtra += (actual - warm) / warm;
@@ -139,7 +140,7 @@ export async function weeklyReport({ logsFolder, profiles, user = {}, now = Date
   sessions.sort((x, y) => x.first - y.first || x.last - y.last || (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
   const seen = new Set();
   const projects = new Map();
-  const total = { sessions: 0, requests: 0, cold: 0, coldExtra: 0, above: 0, aboveExtra: 0, unknownModel: false, assumedWindow: false };
+  const total = { sessions: 0, requests: 0, cold: 0, coldPriced: 0, coldExtra: 0, above: 0, aboveExtra: 0, unknownModel: false, assumedWindow: false };
   for (const session of sessions) {
     const requests = session.requests.map((q) => {
       if (q.ref || q.id === null) return q;
@@ -154,7 +155,7 @@ export async function weeklyReport({ logsFolder, profiles, user = {}, now = Date
     const p = projects.get(key) ?? { folder: session.folder, sessions: 0, cold: 0, coldExtra: 0, above: 0, aboveExtra: 0 };
     projects.set(key, { folder: p.folder, sessions: p.sessions + 1, cold: p.cold + s.cold, coldExtra: p.coldExtra + s.coldExtra, above: p.above + s.above, aboveExtra: p.aboveExtra + s.aboveExtra });
     total.sessions += 1;
-    for (const k of ['requests', 'cold', 'coldExtra', 'above', 'aboveExtra']) total[k] += s[k];
+    for (const k of ['requests', 'cold', 'coldPriced', 'coldExtra', 'above', 'aboveExtra']) total[k] += s[k];
     total.unknownModel ||= s.unknownModel;
     total.assumedWindow ||= s.assumedWindow;
   }
@@ -181,7 +182,7 @@ export function reportText(report, { share = false } = {}) {
   if (!t.sessions) return lines.concat('No session logs in that time.').join('\n');
   lines.push(`Cold restarts: ${t.cold}${t.cold ? `, costing ${messages(t.coldExtra)} extra (each counted against the same message sent warm)` : ''}.`);
   lines.push(`Replies above the handover line: ${t.above}${t.above ? `; re-reading above the line cost ${messages(t.aboveExtra)} (a normal message at the line)` : ''}.`);
-  if (t.cold && t.coldExtra > 0) lines.push(`The average cold restart cost ${roundRatio(1 + t.coldExtra / t.cold)} a normal message.`);
+  if (t.coldPriced && t.coldExtra > 0) lines.push(`The average cold restart cost ${roundRatio(1 + t.coldExtra / t.coldPriced)} a normal message.`);
   if (t.unknownModel) lines.push('Some replies used a model with no profile: they are counted, but not costed.');
   if (t.assumedWindow) lines.push('Where the model window is not in the profiles, the handover line assumes the 400K auto-compact window.');
   lines.push('Codex sessions are not included: their logs give no cache-write figure, so a cold restart cannot be measured.');
