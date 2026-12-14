@@ -425,6 +425,26 @@ test('R173: with no limit on the old record and no reading on the new one, M8 is
   }
 });
 
+test('R173: the refusal also holds when the old record carries a reset time in the future', (t) => {
+  // Real records carry a reset time; then the watcher's own usage-limit event fires too and must not pause the guard.
+  for (const [window, resetsAt] of [['fiveHourPct', 'fiveHourResetsAt'], ['sevenDayPct', 'sevenDayResetsAt']]) {
+    const w = resumedWorld(t, noReadings, { planLimits: { [window]: 100, [resetsAt]: new Date(now + 3600000).toISOString() } });
+    assert.deepEqual(w.run(), [{ sessionId: A, decision: 'refused M8', reason: 'usage limit reached' }], `old ${window} 100, resets in an hour`);
+    assert.equal(w.typed.length, 0, `old ${window} 100, resets in an hour: nothing typed`);
+    assert.equal(readGuard(w.dir, A).state, 'RESUMED', `old ${window} 100, resets in an hour: the guard stays RESUMED`);
+  }
+});
+
+// Deliberate (Fable c37 decision 5): like readyToType, the check ignores reset times, and the person can type the line.
+test('R173: a reading whose reset time has passed still refuses (the cautious side)', (t) => {
+  for (const [window, resetsAt] of [['fiveHourPct', 'fiveHourResetsAt'], ['sevenDayPct', 'sevenDayResetsAt']]) {
+    const w = resumedWorld(t, noReadings, { planLimits: { [window]: 100, [resetsAt]: new Date(now - 60000).toISOString() } });
+    assert.deepEqual(w.run(), [{ sessionId: A, decision: 'refused M8', reason: 'usage limit reached' }], `old ${window} 100, reset passed`);
+    assert.equal(w.typed.length, 0, `old ${window} 100, reset passed: nothing typed`);
+    assert.equal(readGuard(w.dir, A).state, 'RESUMED', `old ${window} 100, reset passed: the guard stays RESUMED`);
+  }
+});
+
 test('R170 B11: a pause of the new session that lands during the pass stops M8', (t) => {
   const w = resumedWorld(t);
   const fake = {
