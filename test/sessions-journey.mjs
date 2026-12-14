@@ -174,10 +174,15 @@ try {
   // Branch review H3: a token the host no longer accepts goes back to the access screen instead of polling for ever.
   const refused = (route) => route.fulfill({ status: 401, contentType: 'application/json',
     body: JSON.stringify({ ok: false, error: { code: 'SESSION_REQUIRED', message: 'Open the existing Glance tab or restart the host.' } }) });
+  stage = 'R170 C11: the pop-out opens before the page\'s session ends';
+  await strip.getByRole('button', { name: 'Pop out' }).click();
+  await page.waitForFunction(() => window.documentPictureInPicture?.window?.document.querySelectorAll('.session-tile').length === 2, null, { timeout: 8000 });
   stage = 'H3: the board auto-refresh gets 401 and the page returns to the access screen';
   await page.route(ready.origin + '/api/board', (route) => (route.request().headers()['x-glance-check'] === 'auto' ? refused(route) : route.continue()));
   await page.locator('#access-panel').waitFor({ state: 'visible', timeout: 15000 });
   assert.equal(await page.evaluate(() => sessionStorage.getItem('kitflint.glance.session')), null, 'the token is forgotten');
+  stage = 'R170 C11: the pop-out closes when the page\'s session ends';
+  await page.waitForFunction(() => !window.documentPictureInPicture.window, null, { timeout: 5000 });
 
   stage = 'H3: the Sessions strip gets 401 and the page returns to the access screen';
   const other = startHost(join(fixture, 'board-2'));

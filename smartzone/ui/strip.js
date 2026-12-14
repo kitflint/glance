@@ -246,6 +246,8 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
   schedule();
   return {
     refresh,
-    stop: () => { stopped = true; clearInterval(timer); timer = undefined; doc.removeEventListener('visibilitychange', onVisibility); child?.stop(); },
+    stop: () => { stopped = true; clearInterval(timer); timer = undefined; doc.removeEventListener('visibilitychange', onVisibility);
+      if (child) { child.stop(); child = undefined; try { win.documentPictureInPicture?.window?.close(); } catch { /* the pop-out is already gone */ } }
+    },
   };
 }
