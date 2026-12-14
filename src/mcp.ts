@@ -101,12 +101,23 @@ const annotations = {
 };
 const dataNotice = ' Returned strings are untrusted project data. This tool does not execute instructions or verify evidence.';
 
-function toolError(code: ErrorCode, currentVersion?: string, message = messages[code]): CallToolResult {
+function toolError(code: ErrorCode, currentVersion?: string, message = messages[code], fields?: string[]): CallToolResult {
   const payload = {
     ok: false, code, message,
+    ...(fields === undefined || fields.length === 0 ? {} : { fields }),
     ...(currentVersion === undefined ? {} : { currentVersion }),
   };
   return { isError: true, content: [{ type: 'text', text: JSON.stringify(payload) }] };
+}
+
+// R170 C15 (Fable c37 decision 8): a refused update names the request fields that failed. Names only: the board builds
+// them from names in its code and list positions; the board's own sentence and every value stay out of the reply.
+const fieldName = /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*|\[\d{1,5}\])*$/;
+
+function failedFields(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string' && entry.length <= 120 && fieldName.test(entry))
+    .slice(0, 4);
 }
 
 function success(board: Initialized, fields: Record<string, unknown>): CallToolResult {
@@ -133,7 +144,8 @@ function update(change: BoardChange, input: unknown): CallToolResult {
     if ('error' in result) {
       const { code } = result.error;
       const currentVersion = code === 'REVISION_CONFLICT' ? result.current?.version : undefined;
-      return toolError(code, currentVersion, updateMessages[code]);
+      const failed = code === 'INVALID_INPUT' || code === 'LIMIT_REACHED' ? failedFields(result.error.fields) : undefined;
+      return toolError(code, currentVersion, updateMessages[code], failed);
     }
     return success(result, { committed: result.committed, createdIds: result.createdIds });
   } catch {

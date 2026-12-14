@@ -253,16 +253,43 @@ function updated(result: CallToolResult): UpdatePayload {
   return data as UpdatePayload;
 }
 
-function expectError(result: CallToolResult, code: string, currentVersion?: string) {
+function expectError(result: CallToolResult, code: string, currentVersion?: string, expectedFields?: string[]) {
   assert.equal(result.isError, true);
   assert.equal(result.structuredContent, undefined);
   const data = textObject(result);
-  assert.deepEqual(Object.keys(data).sort(), ['ok', 'code', 'message', ...(currentVersion ? ['currentVersion'] : [])].sort());
+  // R170 C15: a board refusal names the failed request fields; without expected fields the key must be absent.
+  assert.deepEqual(Object.keys(data).sort(), ['ok', 'code', 'message', ...(currentVersion ? ['currentVersion'] : []),
+    ...(expectedFields ? ['fields'] : [])].sort());
   assert.equal(data.ok, false);
   assert.equal(data.code, code);
   assert.equal(typeof data.message, 'string');
   if (currentVersion) assert.equal(data.currentVersion, currentVersion);
+  if (expectedFields) assert.deepEqual(data.fields, expectedFields);
   return data.message;
+}
+
+// R170 C15: the real board refuses through an in-process server; returns the reply and the board's own result.
+async function refusedByBoard(fixture: Fixture, operation: Log) {
+  const saved = seed(fixture.root);
+  const before = inventory(fixture.root);
+  const writer = openBoard(fixture.root);
+  const seen: (Changed | Failure)[] = [];
+  let reply: CallToolResult | undefined;
+  try {
+    await withMemory(emptyReader, (input) => {
+      const value = writer.change(input);
+      seen.push(value);
+      return value;
+    }, async (_client, call) => { reply = await call(update, command(saved, operation)); });
+  } finally {
+    assert.deepEqual(writer.close(), { closed: true });
+  }
+  assert.equal(seen.length, 1);
+  assert('error' in seen[0], JSON.stringify(seen[0]));
+  assert(reply);
+  assert.deepEqual(inventory(fixture.root), before);
+  assert.deepEqual(readSaved(fixture.root), saved);
+  return { reply, board: (seen[0] as Failure).error };
 }
 
 async function sdkRefusal(use: () => Promise<CallToolResult>, expectedMessage: RegExp) {
@@ -364,12 +391,12 @@ writeCase('W06 unsupported acceptance and unknown fields preserve the saved boar
   const saved = seed(fixture.root);
   const before = inventory(fixture.root);
   await withClient(fixture, true, async (call) => {
-    for (const fields of [
-      { title: 'Refused', status: 'Accepted' },
-      { title: 'Refused', accepted: true },
-      JSON.parse('{"title":"Refused","__proto__":{"accepted":true}}') as Log,
-    ]) {
-      expectError(await call(update, command(saved, { type: 'task.add', fields })), 'INVALID_INPUT');
+    for (const [fields, failed] of [
+      [{ title: 'Refused', status: 'Accepted' }, ['operation.fields.status']],
+      [{ title: 'Refused', accepted: true }, ['operation.fields']],
+      [JSON.parse('{"title":"Refused","__proto__":{"accepted":true}}') as Log, ['operation.fields']],
+    ] as const) {
+      expectError(await call(update, command(saved, { type: 'task.add', fields })), 'INVALID_INPUT', undefined, [...failed]);
     }
   });
   assert.deepEqual(inventory(fixture.root), before);
@@ -474,7 +501,7 @@ writeCase('W08b evidence.add with a missing taskId is refused by the board and s
   await withClient(fixture, true, async (call) => {
     expectError(await call(update, command(saved, {
       type: 'evidence.add', taskId: 't_' + randomUUID(), fields: { title: 'Refused', scope: 'unit', outcome: 'passed' },
-    })), 'INVALID_INPUT');
+    })), 'INVALID_INPUT', undefined, ['operation.taskId']);
   });
   assert.deepEqual(inventory(fixture.root), before);
   assert.deepEqual(readSaved(fixture.root), saved);
@@ -545,6 +572,72 @@ writeCase('W12 concurrent SDK calls using one version yield one commit and one c
     assert.equal(saved.version, committed.version);
     assert.equal(saved.snapshot.revision, initial.snapshot.revision + 1);
     assert.equal(saved.snapshot.project.goal, goals[winner]);
+  });
+});
+
+writeCase('W15 R170 C15: an INVALID_INPUT refusal names the failed field, never the value or the board sentence', async (fixture) => {
+  // A control character the board refuses in a title.
+  const { reply, board } = await refusedByBoard(fixture, { type: 'task.add', fields: { title: 'refused_value_c15\u0007' } });
+  assert.equal(board.code, 'INVALID_INPUT');
+  assert.deepEqual(board.fields, ['operation.fields.title']);
+  assert.equal(expectError(reply, 'INVALID_INPUT', undefined, board.fields), 'The request or board selection is invalid.');
+  const text = JSON.stringify(reply);
+  assert(!text.includes('refused_value_c15'));
+  assert(!text.includes(board.message));
+});
+
+writeCase('W16 R170 C15: a LIMIT_REACHED refusal from the board names the field, never the long value', async (fixture) => {
+  const long = 'long_value_c15_' + 'x'.repeat(186); // 201 characters, one over the title limit
+  assert.equal(long.length, 201);
+  const { reply, board } = await refusedByBoard(fixture, { type: 'task.add', fields: { title: long } });
+  assert.equal(board.code, 'LIMIT_REACHED');
+  assert.deepEqual(board.fields, ['operation.fields.title']);
+  assert.equal(expectError(reply, 'LIMIT_REACHED', undefined, ['operation.fields.title']), 'The update exceeds an allowed size.');
+  const text = JSON.stringify(reply);
+  assert(!text.includes('long_value_c15'));
+  assert(!text.includes(board.message));
+});
+
+writeCase('W17 R170 C15: an unknown key inside fields is never named in the reply', async (fixture) => {
+  const { reply, board } = await refusedByBoard(fixture, { type: 'task.add', fields: { title: 'T', evil_key_c15: 1 } });
+  assert.equal(board.code, 'INVALID_INPUT');
+  expectError(reply, 'INVALID_INPUT', undefined, ['operation.fields']);
+  assert(!JSON.stringify(reply).includes('evil_key_c15'));
+});
+
+writeCase('W18 R170 C15: other refusal codes never carry fields, and messages are unchanged', async (fixture) => {
+  const initial = seed(fixture.root);
+  const current = withWriter(fixture.root, (writer) => ok(writer.change(command(initial, projectEdit('Saved goal')))));
+  const writer = openBoard(fixture.root);
+  try {
+    await withMemory(emptyReader, (input) => writer.change(input), async (_client, call) => {
+      const reply = await call(update, command(initial, projectEdit('Refused')));
+      assert.deepEqual(Object.keys(textObject(reply)).sort(), ['code', 'currentVersion', 'message', 'ok']);
+      assert.equal(expectError(reply, 'REVISION_CONFLICT', current.version),
+        'The board ID or version did not match. Read the saved board before another update.');
+    });
+  } finally {
+    assert.deepEqual(writer.close(), { closed: true });
+  }
+  const expected: [string, string][] = [
+    ['REVISION_CONFLICT', 'The board ID or version did not match. Read the saved board before another update.'],
+    ['BOARD_BUSY', 'The board is busy. Read the saved board before another update.'],
+    ['CLOSED', 'The board is closed.'],
+    ['IO_NOT_COMMITTED', 'The proposed change did not commit.'],
+    ['IO_OUTCOME_UNKNOWN', 'The update outcome is unknown. Read the saved board and compare before another update.'],
+  ];
+  for (const [code, message] of expected) {
+    // Even when a result carries fields, these codes pass on none of them.
+    const refusal = { error: { code, message: 'Private board sentence', fields: ['operation.fields.title'] } } as unknown as Failure;
+    await withMemory(emptyReader, () => refusal, async (_client, call) => {
+      const reply = await call(update, command(initial, projectEdit('Refused')));
+      assert.equal(expectError(reply, code), message);
+      assert(!JSON.stringify(reply).includes('Private board sentence'));
+    });
+  }
+  await withMemory(emptyReader, () => { throw new Error('Private fault'); }, async (_client, call) => {
+    assert.equal(expectError(await call(update, command(initial, projectEdit('Refused'))), 'IO_OUTCOME_UNKNOWN'),
+      'The update outcome is unknown. Read the saved board and compare before another update.');
   });
 });
 
