@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -446,6 +446,51 @@ writeCase('W08 modern SDK applies all ten operations and reads saved state', asy
     const evidence = success(await call('glance_list_evidence', { expectedVersion: previous }));
     assert.deepEqual([evidence.version, evidence.items], [previous, saved.snapshot.evidence]);
   });
+});
+
+writeCase('W08a evidence.add with an existing taskId links the new evidence to that task (R170 C3)', async (fixture) => {
+  const initial = seed(fixture.root);
+  await withClient(fixture, true, async (call) => {
+    const added = updated(await call(update, command(initial, { type: 'task.add', fields: { title: 'Task' } })));
+    const taskId = added.createdIds.taskId;
+    assert(taskId);
+    const afterTask = readSaved(fixture.root);
+    const result = updated(await call(update, command(afterTask, {
+      type: 'evidence.add', taskId, fields: { title: 'Linked evidence', scope: 'unit', outcome: 'passed' },
+    })));
+    assert.equal(result.committed, true);
+    const evidenceId = result.createdIds.evidenceId;
+    assert(evidenceId);
+    const saved = readSaved(fixture.root);
+    assert.equal(saved.version, result.version);
+    assert.deepEqual(saved.snapshot.evidence.map((item) => item.id), [evidenceId]);
+    assert.deepEqual(saved.snapshot.tasks.find((task) => task.id === taskId)?.evidenceIds, [evidenceId]);
+  });
+});
+
+writeCase('W08b evidence.add with a missing taskId is refused by the board and saves nothing (R170 C3)', async (fixture) => {
+  const saved = seed(fixture.root);
+  const before = inventory(fixture.root);
+  await withClient(fixture, true, async (call) => {
+    expectError(await call(update, command(saved, {
+      type: 'evidence.add', taskId: 't_' + randomUUID(), fields: { title: 'Refused', scope: 'unit', outcome: 'passed' },
+    })), 'INVALID_INPUT');
+  });
+  assert.deepEqual(inventory(fixture.root), before);
+  assert.deepEqual(readSaved(fixture.root), saved);
+  assert.equal(readSaved(fixture.root).version, saved.version);
+});
+
+writeCase('W08c evidence.add with an unknown key is still refused (R170 C3)', async (fixture) => {
+  const saved = seed(fixture.root);
+  const before = inventory(fixture.root);
+  await withClient(fixture, true, async (call) => {
+    await sdkRefusal(() => call(update, command(saved, {
+      type: 'evidence.add', extra: 1, fields: { title: 'Refused', scope: 'unit', outcome: 'passed' },
+    })), /Invalid board update arguments\./);
+  });
+  assert.deepEqual(inventory(fixture.root), before);
+  assert.deepEqual(readSaved(fixture.root), saved);
 });
 
 writeCase('W09 default SDK refuses update and preserves exact board files', async (fixture) => {

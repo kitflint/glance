@@ -47,7 +47,7 @@ const updateInput = z.strictObject({
       evidenceIds: z.array(z.string()).optional(),
     }),
     z.strictObject({ type: z.literal('criterion.edit'), taskId: z.string(), id: z.string(), fields }),
-    z.strictObject({ type: z.literal('evidence.add'), fields }),
+    z.strictObject({ type: z.literal('evidence.add'), fields, taskId: z.string().optional() }),
   ]),
 });
 const updateSchema: StandardSchemaWithJSON = {
