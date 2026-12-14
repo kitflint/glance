@@ -131,7 +131,11 @@ export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, p
       if (a.kind !== 'typeM8') continue;
       // M8 goes into the new session, so pausing that session (as a pause by project name does) stops it (R078 review).
       const targetPaused = readGuard(folder, guard.newSessionId)?.state === 'PAUSED';
-      const reason = targetPaused ? 'paused' : check.ok ? readyToType(target, guard, check) : check.reason;
+      // A brand-new session may have no plan readings yet; then a usage limit on the old session's record still stops
+      // M8. When the new session has a reading of its own, readyToType decides from it alone (R173 row-24 finding).
+      const own = target?.planLimits ?? {}, old = record.planLimits ?? {};
+      const oldLimitOnly = !Number.isFinite(own.fiveHourPct) && !Number.isFinite(own.sevenDayPct) && (old.fiveHourPct >= 100 || old.sevenDayPct >= 100);
+      const reason = targetPaused ? 'paused' : !check.ok ? check.reason : oldLimitOnly ? 'usage limit reached' : readyToType(target, guard, check);
       if (reason) { log.push({ sessionId: guard.sessionId, decision: 'refused M8', reason }); continue; }
       const typed = check.driver.typeLine(check.id, M8());
       log.push({ sessionId: guard.sessionId, decision: typed ? 'typed M8' : 'refused M8', ...(typed ? {} : { reason: 'driver refused; falling back to manual' }) });

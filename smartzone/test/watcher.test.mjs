@@ -345,8 +345,8 @@ test('R078 review: the guard says CLEAR_SENT for this handover before /clear is 
 });
 
 // A RESUMED guard for A whose new session B is in the same pane (as the M8 tests above), stalled for over 3 minutes.
-function resumedWorld(t, recordB = {}) {
-  const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 } });
+function resumedWorld(t, recordB = {}, recordA = {}) {
+  const w = world(t, { guard: { state: 'RESUMED', clearedAt: now - 181000, newSessionId: B, clearSentAt: now - 190000 }, record: recordA });
   const r = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), process: { claudePid: 4242, claudeStartedAt: null, claudePidSeenAt: new Date(now - 60000).toISOString() }, terminal: { driver: 'fake', id: 't1' }, ...recordB };
   writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, r);
   return w;
@@ -392,6 +392,37 @@ test('R170 B9: M8 after a resume waits for an empty input line, an idle terminal
   // The same world with nothing in the way types M8, so each case above was refused for its own reason.
   const ready = resumedWorld(t);
   assert.deepEqual(ready.run(), [{ sessionId: A, decision: 'typed M8' }]);
+});
+
+// R173 row-24 finding: a brand-new session may have no plan readings yet; the old session's record then still knows the
+// account is at its usage limit.
+const noReadings = { planLimits: { sevenDayPct: null, sevenDayResetsAt: null, fiveHourPct: null, fiveHourResetsAt: null } };
+
+test('R173: M8 is refused when only the old session shows the usage limit and the new one has no reading yet', (t) => {
+  for (const [name, recordB] of [['new record with no planLimits', { planLimits: undefined }], ['new record with empty readings', noReadings]]) {
+    for (const window of ['fiveHourPct', 'sevenDayPct']) {
+      const w = resumedWorld(t, recordB, { planLimits: { [window]: 100 } });
+      assert.deepEqual(w.run(), [{ sessionId: A, decision: 'refused M8', reason: 'usage limit reached' }], `${name}, old ${window} 100`);
+      assert.equal(w.typed.length, 0, `${name}, old ${window} 100: nothing typed`);
+      assert.equal(readGuard(w.dir, A).state, 'RESUMED', `${name}, old ${window} 100: the guard stays RESUMED (row 24 does not move it)`);
+    }
+  }
+});
+
+test("R173: a new session's own reading below 100 decides, so M8 is typed although the old session was at its limit", (t) => {
+  for (const [window, own] of [['fiveHourPct', { fiveHourPct: 40 }], ['sevenDayPct', { sevenDayPct: 40 }]]) {
+    const w = resumedWorld(t, { planLimits: { ...noReadings.planLimits, ...own } }, { planLimits: { [window]: 100 } });
+    assert.deepEqual(w.run(), [{ sessionId: A, decision: 'typed M8' }], `own reading 40, old ${window} 100`);
+    assert.deepEqual(w.typed, [['t1', 'Continue from the handover.']]);
+  }
+});
+
+test('R173: with no limit on the old record and no reading on the new one, M8 is typed as before', (t) => {
+  for (const [name, recordA] of [['old record below 100', { planLimits: { fiveHourPct: 99, sevenDayPct: 99 } }], ['old record with no readings', noReadings]]) {
+    const w = resumedWorld(t, noReadings, recordA);
+    assert.deepEqual(w.run(), [{ sessionId: A, decision: 'typed M8' }], name);
+    assert.deepEqual(w.typed, [['t1', 'Continue from the handover.']], name);
+  }
 });
 
 test('R170 B11: a pause of the new session that lands during the pass stops M8', (t) => {
