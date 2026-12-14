@@ -78,6 +78,19 @@ test('the command prints both forms with the real executable and script, and wri
   assert.deepEqual(readdirSync(work), []);
 });
 
+test('R170 C1: the write-access notice names the linked project folders; the read-only line is unchanged', (t) => {
+  const work = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-mcp-setup-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const board = join(work, 'board');
+  const writes = execFileSync(process.execPath, [helper, '--root', board, '--allow-writes'], { cwd: work, encoding: 'utf8' });
+  assert.match(writes, /^WRITE ACCESS: /m);
+  assert.ok(writes.includes('linked project folders'), writes);
+  const readOnly = execFileSync(process.execPath, [helper, '--root', board], { cwd: work, encoding: 'utf8' });
+  assert.ok(readOnly.split('\n').includes('Read-only: the assistant can read the board but not change it. Add --allow-writes to this command for write access.'), readOnly);
+  assert.doesNotMatch(readOnly, /WRITE ACCESS|linked project folders/);
+  assert.deepEqual(readdirSync(work), [], 'no board or other file was created');
+});
+
 test('GML-U02 (R4): the supported Node range is ^24.22.1, any Node 24 from 24.22.1 up', () => {
   for (const ok of ['v24.22.1', 'v24.22.9', 'v24.23.0', 'v24.40.2']) assert.equal(nodeInRange(ok), true, ok);
   for (const no of ['v24.22.0', 'v24.21.9', 'v24.9.30', 'v26.0.0', 'v25.1.0', 'v22.22.1', 'v24.22', 'v24.22.1-rc.1', '24.22.1', '']) {

@@ -66,7 +66,7 @@ function main(argv: string[]): number {
     'Connect an assistant to this Glance board. Nothing has been changed; copy what you need.',
     '',
     allowWrites
-      ? 'WRITE ACCESS: these lines add --allow-writes. The assistant can then edit the project, milestones, workstreams, tasks and criteria, and append evidence (glance_update_board). Approve each call in your assistant.'
+      ? 'WRITE ACCESS: these lines add --allow-writes. The assistant can then edit the project (including its linked project folders), milestones, workstreams, tasks and criteria, and append evidence (glance_update_board). Approve each call in your assistant.'
       : 'Read-only: the assistant can read the board but not change it. Add --allow-writes to this command for write access.',
     '',
     'Claude Code: run this in a terminal.',
