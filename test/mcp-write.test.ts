@@ -641,6 +641,31 @@ writeCase('W18 R170 C15: other refusal codes never carry fields, and messages ar
   });
 });
 
+writeCase('W19 R170 C16: a recovery refusal tells the person to start a new connection, on reads and on updates', async () => {
+  const recovery = 'The board requires recovery through the local board workflow. Then start a new MCP connection; this one stays stopped.';
+  const privateSentence = 'private_recovery_sentence_c16';
+  const refusal = { error: { code: 'RECOVERY_REQUIRED', message: privateSentence }, recoveryAvailable: false } as unknown as Failure;
+  const recoveringReader = { read: () => refusal, close: () => ({ closed: true }) } as unknown as BoardReader;
+  // a. Reads: the held connection answers the same way every time.
+  await withMemory(recoveringReader, undefined, async (_client, call) => {
+    for (let i = 0; i < 2; i++) {
+      const reply = await call('glance_read_overview');
+      assert.equal(expectError(reply, 'RECOVERY_REQUIRED'), recovery);
+      assert(!JSON.stringify(reply).includes(privateSentence));
+    }
+  });
+  // b. Updates: updateMessages has no RECOVERY_REQUIRED entry, so the same text; no fields, no currentVersion.
+  await withMemory(emptyReader, () => refusal, async (_client, call) => {
+    const reply = await call(update, { boardId, expectedVersion: version, operation: projectEdit('Refused') });
+    assert.equal(expectError(reply, 'RECOVERY_REQUIRED'), recovery);
+    assert(!JSON.stringify(reply).includes(privateSentence));
+  });
+  // c. No other message changed.
+  await withMemory(emptyReader, undefined, async (_client, call) => {
+    assert.equal(expectError(await call('glance_read_overview'), 'NOT_INITIALIZED'), 'The selected directory has no initialized board.');
+  });
+});
+
 function pipeRequest(id: number, method: string, params: Log) {
   return { jsonrpc: '2.0', id, method, params };
 }

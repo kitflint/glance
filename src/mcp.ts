@@ -79,7 +79,7 @@ const messages: Record<ErrorCode, string> = {
   LIMIT_REACHED: 'The result exceeds the MCP limit. Use a smaller page or the local board or export.',
   NOT_FOUND: 'The task does not exist in this saved board version.',
   NOT_INITIALIZED: 'The selected directory has no initialized board.',
-  RECOVERY_REQUIRED: 'The board requires recovery through the local board workflow.',
+  RECOVERY_REQUIRED: 'The board requires recovery through the local board workflow. Then start a new MCP connection; this one stays stopped.',
   REVISION_CONFLICT: 'The saved board version changed. Start again at offset zero.',
   UNSUPPORTED_VERSION: 'The saved board schema is unsupported.',
 };

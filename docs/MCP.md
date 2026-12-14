@@ -63,7 +63,7 @@ Ask the assistant to call `glance_list_tasks` before reading or editing a task, 
 | `glance_github_list` | Paged cached issue mappings or GitHub facts |
 | `glance_github_task` | Saved issue mapping, local values, pending fields and cached publication information for one task |
 
-Start lists at offset zero. Use the returned version as `expectedVersion` for subsequent pages and task details. `glance_read_task` takes `id`, and `glance_github_task` takes `taskId`. The GitHub list takes `kind` (`mappings` or `facts`), `offset` and `limit`. A revision conflict means the saved board advanced. Start paging again at offset zero. If a writer is busy, wait for it to finish and make a new explicit read. If a result exceeds the MCP limit, request a smaller page or use the local board or an export.
+Start lists at offset zero. Use the returned version as `expectedVersion` for subsequent pages and task details. `glance_read_task` takes `id`, and `glance_github_task` takes `taskId`. The GitHub list takes `kind` (`mappings` or `facts`), `offset` and `limit`. A revision conflict means the saved board advanced. Start paging again at offset zero. If a writer is busy, wait for it to finish and make a new explicit read. If a result exceeds the MCP limit, request a smaller page or use the local board or an export. If a tool reports that the board requires recovery, recover it in the local board, then start a new MCP connection: a running connection does not pick the board up again.
 
 GitHub reads use only saved data in either MCP mode. The tools do not sign in, select a repository, refresh, publish, disconnect, open evidence locations or verify them. The GitHub controls are in the local visual board.
 
