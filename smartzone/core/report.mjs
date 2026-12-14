@@ -122,11 +122,17 @@ export function analyseSession(requests, { profiles, user = {} }) {
 /** The report over the last `days` days. Never reads anything but the logs folder it is given. */
 export async function weeklyReport({ logsFolder, profiles, user = {}, now = Date.now(), days = 7 }) {
   const since = now - days * day;
+  // A line dated more than 5 minutes after the report's time is left out and counted once per message id (R170 B6);
+  // 5 minutes allows for a small clock difference.
+  const latest = now + 5 * 60000;
+  const future = new Set();
   const sessions = [];
   for (const path of listLogs(logsFolder, since)) {
     const read = await requestsOf(path, since);
-    const counted = read.requests.filter((q) => !q.ref);
-    if (counted.length) sessions.push({ path, ...read, first: counted[0].at, last: counted[counted.length - 1].at });
+    const kept = read.requests.filter((q) => q.ref || q.at <= latest);
+    for (const q of read.requests) if (!q.ref && q.at > latest) future.add(q.id ?? `${path}:${q.at}`);
+    const counted = kept.filter((q) => !q.ref);
+    if (counted.length) sessions.push({ path, ...read, requests: kept, first: counted[0].at, last: counted[counted.length - 1].at });
   }
   // A resumed session copies its history, with the same message ids, into a new log. Logs are taken oldest first,
   // and an id already counted becomes a reference in later logs: it still marks the gap, but is not counted again.
@@ -158,7 +164,7 @@ export async function weeklyReport({ logsFolder, profiles, user = {}, now = Date
     used.set(folder, n);
     return { name: n === 1 ? folder : `${folder} (${n})`, ...v };
   });
-  return { days, total, projects: rows.sort((a, b) => (b.coldExtra + b.aboveExtra) - (a.coldExtra + a.aboveExtra)) };
+  return { days, total, futureLeftOut: future.size, projects: rows.sort((a, b) => (b.coldExtra + b.aboveExtra) - (a.coldExtra + a.aboveExtra)) };
 }
 
 const messages = (n) => {
@@ -170,6 +176,8 @@ const messages = (n) => {
 export function reportText(report, { share = false } = {}) {
   const t = report.total;
   const lines = [`SmartZone report, last ${report.days} days: ${t.sessions} Claude Code session${t.sessions === 1 ? '' : 's'}, ${t.requests} replies.`];
+  const n = report.futureLeftOut ?? 0;
+  if (n > 0) lines.push(n === 1 ? '1 log line dated in the future was left out.' : `${n} log lines dated in the future were left out.`);
   if (!t.sessions) return lines.concat('No session logs in that time.').join('\n');
   lines.push(`Cold restarts: ${t.cold}${t.cold ? `, costing ${messages(t.coldExtra)} extra (each counted against the same message sent warm)` : ''}.`);
   lines.push(`Replies above the handover line: ${t.above}${t.above ? `; re-reading above the line cost ${messages(t.aboveExtra)} (a normal message at the line)` : ''}.`);

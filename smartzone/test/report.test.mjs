@@ -167,3 +167,19 @@ test('GML-S15: two projects with the same folder name are kept apart', async (t)
   assert.deepEqual(r.projects.map((p) => p.sessions), [1, 1]);
   assert.doesNotMatch(reportText(r), /Work|Other/, 'still the folder name only');
 });
+
+test('R170 B6: a log line dated more than 5 minutes after the report is left out and reported; 2 minutes ahead is counted', async (t) => {
+  const root = logs(t);
+  session(root, 'f', [
+    reply('m1', 30, { write: 1000 }),
+    reply('m2', -2, { read: 1000, write: 10 }),   // 2 minutes in the future: a small clock difference, counted
+    reply('m3', -60, { read: 1010, write: 10 }),  // 1 hour in the future: left out
+  ]);
+  const r = await weeklyReport({ logsFolder: root, profiles, now });
+  assert.equal(r.total.requests, 2, 'm1 and m2 are counted, m3 is not');
+  assert.equal(r.futureLeftOut, 1);
+  assert.match(reportText(r), /^1 log line dated in the future was left out\.$/m);
+  const clean = logs(t);
+  session(clean, 'g', [reply('m1', 30, { write: 1000 })]);
+  assert.doesNotMatch(reportText(await weeklyReport({ logsFolder: clean, profiles, now })), /dated in the future/);
+});
