@@ -59,6 +59,7 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
   const read = (key) => { try { return storage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { storage.setItem(key, value); } catch { /* storage unavailable */ } };
   let last = { ok: true, sessions: [] };
+  let built; // R170 C9: the signature of the tiles as last built; they are rebuilt only when it changes
   let timer;
   let stopped = false;
   const opened = new Set(); // cold pop-ups whose "Start fresh" text is showing
@@ -220,11 +221,16 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
     const focused = active?.closest?.('.session-tile')?.dataset.sessionId;
     const focusedButton = active?.tagName === 'BUTTON' ? active.textContent : undefined;
     const t = now();
-    list.replaceChildren(...sessions.map((s) => tile(s, t)));
-    if (focused) {
-      const again = list.querySelector(`[data-session-id="${win.CSS.escape(focused)}"]`);
-      const target = focusedButton ? [...(again?.querySelectorAll('button') ?? [])].find((b) => b.textContent === focusedButton) : undefined;
-      (target ?? again?.querySelector('.session-card'))?.focus();
+    const signature = JSON.stringify(sessions.map((s) => [s, liveCache(s.cache, t), s.popup ? read(dismissKey(s)) === '1' : null,
+      opened.has(s.id), answers.get(s.id) ?? null, pending.has(s.id)]));
+    if (signature !== built) {
+      built = signature;
+      list.replaceChildren(...sessions.map((s) => tile(s, t)));
+      if (focused) {
+        const again = list.querySelector(`[data-session-id="${win.CSS.escape(focused)}"]`);
+        const target = focusedButton ? [...(again?.querySelectorAll('button') ?? [])].find((b) => b.textContent === focusedButton) : undefined;
+        (target ?? again?.querySelector('.session-card'))?.focus();
+      }
     }
     notify(sessions);
   }

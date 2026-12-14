@@ -135,6 +135,24 @@ try {
   await page.keyboard.press('Tab');
   await big.locator('.session-card').focus();
   assert.equal(await page.evaluate(() => document.activeElement?.closest('.session-tile')?.dataset.sessionId), ids[0]);
+  stage = 'R170 C9: a poll with nothing new leaves the focused tile in place';
+  for (let attempt = 1; ; attempt++) {
+    const before = await page.evaluate(() => {
+      window.__c9 = document.activeElement;
+      return [...document.querySelectorAll('.session-cache')].map((e) => e.textContent);
+    });
+    await page.waitForTimeout(4500); // two polls
+    const after = await page.evaluate(() => [...document.querySelectorAll('.session-cache')].map((e) => e.textContent));
+    // A minute boundary inside the wait changes a tile on purpose; then the measurement is repeated once.
+    if (JSON.stringify(before) !== JSON.stringify(after) && attempt === 1) continue;
+    break;
+  }
+  assert.deepEqual(await page.evaluate((id) => ({
+    same: document.activeElement === window.__c9,
+    connected: window.__c9.isConnected === true,
+    inTile: window.__c9.closest('.session-tile')?.dataset.sessionId === id,
+  }), ids[0]), { same: true, connected: true, inTile: true });
+  stage = 'keyboard: Keep working dismisses the pop-up';
   await popup.getByRole('button', { name: 'Keep working' }).focus();
   await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
