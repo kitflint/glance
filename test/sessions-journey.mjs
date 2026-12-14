@@ -116,8 +116,19 @@ try {
   stage = 'the leaving-soon pop-up and its button say what really happens';
   const popup = strip.getByRole('group', { name: 'Leaving soon: big-refactor' });
   await popup.getByText('Leaving soon? Hand over now for about 1× a normal message, or pay up to about 40× after the cache expires.').waitFor();
-  await popup.getByRole('button', { name: 'Save cheap handover now' }).click();
+  // R170 C10: a quick double click sends one request; the host's answer is held for 600 ms so the second click lands
+  // while the first request still runs.
+  const askUrl = ready.origin + '/api/sessions/' + ids[0] + '/request';
+  let asks = 0;
+  page.on('request', (request) => { if (request.url() === askUrl && request.method() === 'POST') asks += 1; });
+  await page.route(askUrl, async (route) => { await new Promise((resolve) => setTimeout(resolve, 600)); await route.continue(); });
+  const save = popup.getByRole('button', { name: 'Save cheap handover now' });
+  await save.dblclick();
   await popup.getByText(/^Saved\. SmartZone asks for the handover when the current turn ends/).waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(asks, 1, 'a double click sends exactly one handover request');
+  assert.equal(await save.isEnabled(), true, 'the button is enabled again after the answer');
+  await page.unroute(askUrl);
   assert.equal(existsSync(join(state, 'requests', ids[0] + '.json')), true);
 
   stage = 'keyboard: tiles take focus, and Keep working dismisses the pop-up';

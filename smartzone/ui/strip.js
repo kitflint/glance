@@ -63,6 +63,7 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
   let stopped = false;
   const opened = new Set(); // cold pop-ups whose "Start fresh" text is showing
   const answers = new Map(); // pop-up answers from the host, by session id
+  const pending = new Set(); // sessions whose handover request is still running (R170 C10); survives the re-render
   const noticed = new Set(); // notices already shown in this tab
   let child; // the pop-out's own strip
 
@@ -151,12 +152,16 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
     const action = (label, fn) => { const b = el('button', 'session-popup-button', label); b.type = 'button'; b.addEventListener('click', fn); actions.append(b); return b; };
     if (s.popup.kind === 'leaving') {
       if (s.popup.canAsk) {
-        action('Save cheap handover now', async () => {
+        const save = action('Save cheap handover now', async () => {
+          if (pending.has(s.id)) return;
+          pending.add(s.id);
           let r;
           try { r = await ask(s.id); } catch { r = { ok: false, message: 'Glance could not reach the local host.' }; }
+          finally { pending.delete(s.id); }
           answers.set(s.id, r.message);
           render();
         });
+        save.disabled = pending.has(s.id);
       }
       action('Keep working', () => { write(dismissKey(s), '1'); render(); });
     } else {
