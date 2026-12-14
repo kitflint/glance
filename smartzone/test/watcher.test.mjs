@@ -274,6 +274,17 @@ test('doctor reports in plain words, and the status line shows the manual instru
   assert.equal(guardNote(undefined), '');
 });
 
+test('doctor prints a plain Claude Code version as it is and an unusual one as unrecognised (R170 A16)', (t) => {
+  const w = world(t, { level: 'handover', record: { toolVersion: '9.9.9-test' } });
+  const odd = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), toolVersion: '1.0\u001b[31mred\nfake line' };
+  writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, odd);
+  const text = doctorText(w.env, { platform: 'linux' });
+  assert.ok(text.split('\n').some((line) => line.startsWith('Claude Code 9.9.9-test: compaction point last checked on')), text);
+  assert.ok(text.includes('Claude Code (an unrecognised version)'), text);
+  assert.equal(text.includes('\u001b'), false);
+  assert.equal(text.includes('fake line'), false);
+});
+
 test('the Linux start time comes from /proc and stays the same for one process', { skip: process.platform !== 'linux' }, async () => {
   const { osStartTime } = await import('../watcher/watch.mjs');
   const first = osStartTime(process.pid, 'linux');
