@@ -138,6 +138,32 @@ boardTest('portable backup preserves failed evidence and correction order in res
   assert.notEqual(copied.snapshot.tasks[0].id, corrected.snapshot.tasks[0].id);
 });
 
+boardTest('R170 D11: a full backup restores the whole board, and only the generation, revision and save time differ', (boardFor) => {
+  const board = boardFor();
+  const start = ok(board.initialize({ kind: 'sample' }));
+  const withEvidence = ok(change(board, start, {
+    type: 'evidence.add', fields: { title: 'Round-trip check', scope: 'local', outcome: 'passed', location: 'notes/round-trip.txt' },
+  }));
+  const taskId = withEvidence.snapshot.tasks[0].id;
+  const reviewed = ok(board.review({ boardId: withEvidence.snapshot.boardId, expectedVersion: withEvidence.version, taskId,
+    decision: 'changes-requested', reviewer: 'Round-trip reviewer', scope: 'Round-trip scope', note: 'Round-trip note', confirmed: true }));
+  const original = reviewed.snapshot;
+  assert(original.schemaVersion !== 1);
+  assert(original.project.name && original.tasks.some((task) => task.criteria.length > 0), 'a project and a task with a criterion');
+  assert(original.evidence.length > 0 && original.reviews.length === 1, 'evidence and one review');
+  const bundle = ok(board.exportSnapshot(reviewed.version));
+  const restored = ok(boardFor().initialize({ kind: 'import', backup: JSON.parse(bundle.backupJson), identity: 'restore' }));
+  const copy = restored.snapshot;
+  assert(copy.schemaVersion !== 1);
+  // The fields a restore sets anew (src/board.ts initialSnapshot: generation, revision 1, updatedAt now).
+  assert.notEqual(copy.generation, original.generation);
+  assert.equal(copy.revision, 1);
+  assert(Date.parse(copy.updatedAt) >= Date.parse(original.updatedAt));
+  // Everything else is equal, including ids, the review with its basis and hash, and the board id.
+  const rest = ({ generation: _g, revision: _r, updatedAt: _u, ...other }: typeof original) => other;
+  assert.deepEqual(rest(copy), rest(original));
+});
+
 boardTest('one export packages and hashes one revision and escapes user text and links', (boardFor) => {
   const board = boardFor();
   const start = ok(board.initialize({ kind: 'blank', name: '<script>unsafe</script>' }));

@@ -110,18 +110,46 @@ check('P01 default report excludes private data, keeps ordinals and matches hash
   const { root, board } = fixture();
   let saved: Initialized = load(board, snapshot(3));
   saved = review(board, saved, saved.snapshot.tasks[0].id, 'accepted');
+  // R170 D8: two reviews of one task too, so a review links to the one before it.
+  saved = review(board, saved, saved.snapshot.tasks[2].id, 'changes-requested');
+  saved = review(board, saved, saved.snapshot.tasks[2].id, 'changes-requested');
   const beforeRead = ok(board.read());
   const disk = () => readdirSync(root).sort().map((name) => [name, sha(readFileSync(join(root, name)))]);
   const before = disk();
   const pack = ok(board.preparePublicReport(request(saved)));
+  const reviews = (saved.snapshot as V2).reviews;
+  assert.equal(reviews.length, 3);
+  assert(reviews.some((entry) => entry.previousReviewId !== null), 'a review that names the one before it');
+  // Review times are left out: the public report shows the board's updatedAt, which a review may share to the millisecond.
+  const reviewValues = reviews.flatMap((entry) => [entry.id, entry.basisSha256, entry.generation,
+    ...(entry.previousReviewId === null ? [] : [entry.previousReviewId])]);
   const privateValues = [privateMarker, saved.version, saved.snapshot.boardId, saved.snapshot.generation,
     ...saved.snapshot.tasks.map(({ id }) => id), ...saved.snapshot.milestones.map(({ id }) => id),
-    ...saved.snapshot.evidence.map(({ id }) => id)];
-  for (const value of privateValues) for (const artifact of artifacts(pack)) assert(!artifact.includes(value));
+    ...saved.snapshot.workstreams.map(({ id }) => id), ...saved.snapshot.tasks.flatMap(({ criteria }) => criteria.map(({ id }) => id)),
+    ...saved.snapshot.evidence.map(({ id }) => id), ...reviewValues];
+  for (const value of privateValues) for (const artifact of artifacts(pack)) assert(!artifact.includes(value), value);
   assert.equal(pack.version, saved.version);
   // R078 review: the fixture now carries blocker text, so the no-leak check above covers it; only its count is public.
   assert.equal(pack.report.tasks.find((task) => task.blockerCount === 1)?.blockerCount, 1);
   assert.deepEqual(Object.keys(pack).sort(), ['html', 'markdown', 'publicJson', 'report', 'sha256', 'version']);
+  // R170 D7: the full key set of the public JSON at every level it has. Criteria, evidence, blockers and reviews
+  // appear only as counts or a review word, so they have no level of their own; a new key anywhere fails here.
+  const json = JSON.parse(pack.publicJson);
+  const keys = (value: object) => Object.keys(value).sort();
+  assert.deepEqual(keys(json), ['captured', 'counts', 'focusTaskId', 'format', 'milestones', 'project', 'tasks', 'workstreams']);
+  assert.deepEqual(keys(json.project), ['label', 'stage']);
+  assert.deepEqual(keys(json.captured), ['preparedAt', 'revision', 'updatedAt']);
+  assert.deepEqual(keys(json.counts), ['accepted', 'blocked', 'changesRequested', 'inProgress', 'needsReview', 'open', 'stale', 'tasks']);
+  assert.equal(json.milestones.length, 2);
+  assert.equal(json.workstreams.length, 1);
+  for (const group of [...json.milestones, ...json.workstreams]) assert.deepEqual(keys(group), ['accepted', 'id', 'label', 'total']);
+  assert.equal(json.tasks.length, 3);
+  for (const task of json.tasks) {
+    assert.deepEqual(keys(task), ['blockerCount', 'criterionCount', 'evidenceCount', 'id', 'label', 'milestoneId', 'prerequisites',
+      'priority', 'review', 'status', 'workstreamId']);
+    assert(task.prerequisites.every((key: unknown) => typeof key === 'string'), 'prerequisites are plain task ordinals');
+  }
+  assert.equal(json.tasks[2].review, 'changes-requested');
   assert.equal(pack.report.project.label, 'Project readiness');
   assert.equal(pack.report.project.stage, 'Release');
   assert.equal(pack.report.captured.revision, saved.snapshot.revision);

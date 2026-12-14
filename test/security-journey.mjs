@@ -23,6 +23,11 @@ const criterion = 'Criterion </p><iframe title="glance-fixture"></iframe>';
 const evidenceTitle = 'Evidence <img alt="glance-fixture" onerror="">';
 const reviewer = 'Reviewer </h4><script type="application/x-glance-fixture">fixture</script>';
 const note = 'Review </article><span data-glance-fixture="note">fixture</span>';
+// R170 D10: the other free-text fields that the private export prints.
+const goal = 'Goal </p><span data-glance-fixture="goal">fixture</span>';
+const nextAction = 'Next </li><span data-glance-fixture="next">fixture</span>';
+const owner = 'Owner </p><span data-glance-fixture="owner">fixture</span>';
+const blocker = 'Blocker </li><img alt="glance-fixture" onerror="">';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function bounded(promise, ms, label) {
@@ -85,14 +90,16 @@ function seed(root, locations) {
       current = ok(board.change({ boardId: current.snapshot.boardId, expectedVersion: current.version, operation }));
       return current.createdIds;
     }
-    change({ type: 'project.edit', fields: { goal: 'Goal </p><span data-glance-fixture="goal">fixture</span>' } });
+    change({ type: 'project.edit', fields: { goal, nextActions: [nextAction] } });
     const evidenceIds = locations.map((location, index) => change({
       type: 'evidence.add', fields: { title: evidenceTitle + ' ' + (index + 1), scope: 'local', outcome: 'passed', location },
     }).evidenceId);
     const { taskId } = change({ type: 'task.add', fields: {
       title: task, description: 'Description </p><span data-glance-fixture="description">fixture</span>', evidenceIds,
-      criteria: [{ requirement: criterion, evidenceIds }],
+      owner, criteria: [{ requirement: criterion, evidenceIds }],
     } });
+    // An accepted task may not have blockers, so the blocker sits on a second task that is not reviewed.
+    change({ type: 'task.add', fields: { title: 'Second task', blockers: [blocker] } });
     current = ok(board.review({
       boardId: current.snapshot.boardId, expectedVersion: current.version, taskId, confirmed: true, decision: 'accepted',
       reviewer, scope: 'Synthetic safety scope', note,
@@ -118,7 +125,7 @@ function decodeCharacterReferences(text) {
 function assertPrivateExport(html, markdown, locations) {
   assert.match(html, /Private local snapshot/);
   assert.match(markdown, /Private local snapshot/);
-  for (const text of [project, task, criterion, evidenceTitle, reviewer, note]) {
+  for (const text of [project, task, criterion, evidenceTitle, reviewer, note, goal, nextAction, owner, blocker]) {
     assert(html.includes(htmlEscaped(text)), 'HTML export lost escaped fixture text.');
     assert(decodeCharacterReferences(markdown).includes(text), 'Markdown export lost escaped fixture text.');
     assert(!html.includes(text) && !markdown.includes(text), 'Fixture markup appeared unescaped.');
