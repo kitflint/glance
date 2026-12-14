@@ -105,10 +105,10 @@ const marker = 1000 + Math.floor(Math.random() * 8000);
 const slowTree = (pidFile) => process.platform === 'win32'
   ? `start "" /b ping -n 60 -l ${marker} 127.0.0.1 >NUL & echo started> "${pidFile}" & ping -n 60 -l ${marker} 127.0.0.1 >NUL`
   : `sleep 60 & echo $! > '${pidFile}'; sleep 60`;
-function leftOver(pidFile) {
+function leftOver(pidFile, m = marker) {
   if (process.platform === 'win32') {
     const q = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `@(Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${marker} %'").Count`], { encoding: 'utf8', timeout: 60000 });
+      `@(Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${m} %'").Count`], { encoding: 'utf8', timeout: 60000 });
     // A failed or empty query is not a count of 0 (R078 review): it fails the test instead of passing it.
     const text = (q.stdout ?? '').trim();
     if (q.status !== 0 || !/^\d+$/.test(text)) throw new Error(`process query failed (status ${q.status})`);
@@ -117,10 +117,10 @@ function leftOver(pidFile) {
   const pid = Number(readFileSync(pidFile, 'utf8'));
   try { process.kill(pid, 0); return 1; } catch { return 0; }
 }
-function endLeftOver(pidFile) {
+function endLeftOver(pidFile, m = marker) {
   if (process.platform === 'win32') {
     spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${marker} %'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], { timeout: 120000 });
+      `Get-CimInstance Win32_Process -Filter "Name = 'PING.EXE' AND CommandLine LIKE '%-l ${m} %'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], { timeout: 120000 });
   } else if (pidFile && existsSync(pidFile)) { try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ } }
 }
 
@@ -142,25 +142,35 @@ test('R076 C7: a previous command past its time limit is ended with every proces
   assert.equal(left, 0, 'no process of the slow command is left');
 });
 
-// R146 item 5: a previous command that prints its line, exits 0 and leaves a background process holding its output.
-// The background process is a system tool that ends by itself after about 3 s (ping -n 4 waits about 3 s; sleep 3).
-const leavesChild = process.platform === 'win32'
-  ? 'more >NUL & echo THEIRS & start "" /b ping -n 4 127.0.0.1'
-  : 'cat >/dev/null; echo THEIRS; sleep 3 &';
+// R146 item 5: a previous command that prints its line, exits 0 at once and leaves a background process holding its
+// output. The proof is the output, not the clock (Fable c36 decision 1): the background process lives about 30 s, far
+// past the previous command's 5000 ms time limit, so finishing on 'close' (the old behaviour) would always hit the time
+// limit and show nothing, while finishing on exit shows the line. A wall-clock limit measured how busy the PC was and
+// failed under full suite runs. Windows: ping with its own random packet size as a marker and no output redirect, so it
+// still holds the output. POSIX: a background sleep writes its pid to the test's temp folder.
+const markerA = 1000 + ((marker - 1000 + 1 + Math.floor(Math.random() * 7998)) % 8000);
+const leavesChild = (pidFile) => process.platform === 'win32'
+  ? `more >NUL & echo THEIRS & start "" /b ping -n 30 -l ${markerA} 127.0.0.1`
+  : `cat >/dev/null; echo THEIRS; sleep 30 & echo $! > '${pidFile}'`;
 
 test('R146 item 5 a: a previous command that exits while a background process holds its output is shown at once', async (t) => {
+  // Registered first so it runs before the temporary folder is removed (the background process uses it as its current
+  // folder). Ends only the process this test started (its own marker or pid), then waits until it is gone.
+  let pidFile;
+  t.after(async () => {
+    endLeftOver(pidFile, markerA);
+    const left = () => (process.platform === 'win32' || (pidFile && existsSync(pidFile)) ? leftOver(pidFile, markerA) : 0);
+    let n = left();
+    for (const until = Date.now() + 10000; n && Date.now() < until; n = left()) await new Promise((res) => setTimeout(res, 200));
+    assert.equal(n, 0, 'the background process of this test is gone');
+  });
   const { dir, env } = tempState(t);
-  const { config, settingsPath } = userSettings(t, leavesChild);
+  pidFile = join(dir, 'sleep-5a.pid');
+  const { config, settingsPath } = userSettings(t, leavesChild(pidFile));
   assert.equal(install({ settingsPath, folder: dir }).ok, true);
-  const started = Date.now();
   const r = run({ ...env, CLAUDE_CONFIG_DIR: config, SMARTZONE_PREVIOUS_TIMEOUT_MS: '5000' }, input(dir));
-  const took = Date.now() - started;
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}THEIRS$/);
-  assert.ok(took < 2500, `the status line ended in ${took} ms, well before the 5000 ms time limit`);
-  // The background process ends by itself about 3 s after it started (before the status line ended); wait for it, since
-  // on Windows a folder that a running process uses as its current folder cannot be removed.
-  await new Promise((res) => setTimeout(res, 4000));
+  assert.match(r.stdout.trim(), /Efficient · .* {2}│ {2}THEIRS$/, 'the line is shown although the background process outlives the time limit');
 });
 
 test('R146 item 5 b: the line of an ordinary previous command that exits at once is not lost', (t) => {
