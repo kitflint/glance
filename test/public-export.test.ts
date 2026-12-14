@@ -204,6 +204,46 @@ check('P02 label opt-in is per record and markup, Markdown punctuation and Unico
   assert(pack.html.includes("connect-src 'none'"));
 });
 
+check('P02b R170 D9: project, milestone and workstream labels stay literal in the public Markdown', (fixture) => {
+  const { board } = fixture();
+  const saved = load(board, snapshot(3));
+  const marked = '# *bold* _it_ `code` [link](https://fixture.invalid) ![i](j) <img alt="x"> | ~s~ > 1. - + \\ & Ω';
+  assert(marked.length < 200 && !/[\x00-\x1f\x7f-\x9f]/.test(marked));
+  const input = request(saved);
+  input.labels.project = marked;
+  input.labels.milestones.push({ id: saved.snapshot.milestones[0].id, label: marked });
+  input.labels.workstreams.push({ id: saved.snapshot.workstreams[0].id, label: marked });
+  const pack = ok(board.preparePublicReport(input));
+  // Test-local encoder, written here on purpose (not imported from src/).
+  const encoded = marked.replace(/[\p{P}\p{S}\u2028\u2029]/gu, (character) => '&#' + character.codePointAt(0) + ';');
+  const lines = pack.markdown.split('\n');
+  assert.equal(lines[0], '# ' + encoded);
+  assert.equal(lines.filter((line) => line.startsWith('- m1 ' + encoded + ' · ')).length, 1);
+  assert.equal(lines.filter((line) => line.startsWith('- w1 ' + encoded + ' · ')).length, 1);
+  // Two spot checks written by hand, so the test does not only mirror the product's rule.
+  assert(pack.markdown.includes('&#42;bold&#42;'));
+  assert(pack.markdown.includes('&#91;link&#93;&#40;https&#58;&#47;&#47;fixture&#46;invalid&#41;'));
+  for (const raw of ['https://fixture.invalid', '<img', '](', '`', '*bold*']) assert(!pack.markdown.includes(raw), raw);
+  assert.equal(pack.report.project.label, marked);
+  assert.equal(pack.report.milestones[0].label, marked);
+  assert.equal(pack.report.workstreams[0].label, marked);
+  assert.equal(pack.report.milestones[1].label, 'Milestone 2');
+  for (const artifact of artifacts(pack)) assert(!artifact.includes(privateMarker));
+  const data = pack.html.match(/<script type="application\/json" id="public-data">([\s\S]+?)<\/script>/)?.[1];
+  assert(data);
+  assert(!/[<>&\u2028\u2029]/.test(data));
+  assert.deepEqual(JSON.parse(data), pack.report);
+  // A line break cannot reach the Markdown through a label of any kind.
+  for (const kind of ['tasks', 'milestones', 'workstreams'] as const) {
+    const id = saved.snapshot[kind][0].id;
+    for (const lineBreak of ['\n', '\r']) {
+      const broken = request(saved);
+      broken.labels[kind].push({ id, label: 'Line' + lineBreak + '# break' });
+      refuse(board.preparePublicReport(broken), 'INVALID_INPUT');
+    }
+  }
+});
+
 check('P03 request shape rejects duplicate, unknown, wrong-kind and malformed overrides', (fixture) => {
   const { board } = fixture();
   const saved = load(board, snapshot(2));
