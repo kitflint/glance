@@ -82,7 +82,7 @@ export function readProjectSettings(projectRoot) {
   }
   if (raw.requiredHeadings !== undefined) {
     const ok = Array.isArray(raw.requiredHeadings) && raw.requiredHeadings.length > 0 && raw.requiredHeadings.length <= 20
-      && raw.requiredHeadings.every((h) => typeof h === 'string' && /^[\p{L}\p{N} ]{1,40}$/u.test(h));
+      && raw.requiredHeadings.every((h) => typeof h === 'string' && h.length <= 40 && /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3}$/u.test(h));
     if (ok) out.requiredHeadings = raw.requiredHeadings; else out.bad.push('requiredHeadings');
   }
   if (raw.minHandoverBytes !== undefined) {
