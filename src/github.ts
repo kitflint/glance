@@ -1268,7 +1268,8 @@ class GithubConnection {
       const linked = [];
       for (const mapping of mapped) {
         const reply = await this.#send(ctx, new URL(api + repoPath + '/issues/' + mapping.number), entry.accessToken);
-        if (reply.status === 404) linked.push({ issueId: mapping.issueId, number: mapping.number, unavailable: true });
+        // R170 D5: a deleted (410) or moved (301) issue is unavailable like a missing one (404); a redirect is never followed.
+        if (reply.status === 404 || reply.status === 410 || reply.status === 301) linked.push({ issueId: mapping.issueId, number: mapping.number, unavailable: true });
         else {
           const value = issueRecord(this.#apiResult(reply), observedAt);
           if (!value || value.issueId !== mapping.issueId || value.number !== mapping.number) refuse('DESTINATION_MISMATCH');

@@ -498,3 +498,88 @@ startFixture('D4 the header rate limits are unchanged (429, 403 with retry-after
     assert.equal(result.nextAllowedAt, next);
   }
 });
+// R170 D5: a linked issue that was deleted (410) or moved (301) is marked unavailable and the refresh goes on, as a 404
+// is; the Location of a 301 is never requested; every other status keeps its result.
+async function linkTwo(connection: Connection, control: ReturnType<typeof githubFixture>['control'],
+  dependencies: ReturnType<typeof githubFixture>['dependencies'], version: () => { boardId: string; expectedVersion: string }) {
+  await activate(connection, version);
+  const second = { ...control.issue, id: 303, number: 33, title: 'Second fixture issue', body: 'Second body' };
+  const linkedReplies = new Map<string, ReturnType<typeof jsonReply>>();
+  control.response = async (input) => {
+    const path = input.url.pathname;
+    if (path.endsWith('/issues')) return jsonReply([control.issue, second]);
+    for (const [suffix, reply] of linkedReplies) if (path.endsWith(suffix)) return reply;
+    if (path.endsWith('/issues/33')) return jsonReply(second);
+    const hook = control.response;
+    control.response = undefined;
+    try { return await dependencies.request!(input); } finally { control.response = hook; }
+  };
+  const listed = connection.refresh(session, { ...version(), scope });
+  assert.equal((await statusOf(connection, listed.operationId)).state, 'succeeded');
+  connection.importIssues(session, { ...version(), operationId: listed.operationId, issueIds: ['301', '303'] });
+  const taskIds = ['301', '303'].map((issueId) => {
+    const mapping = connection.overview(session, {}).issues.find((row) => row.issueId === issueId);
+    assert(mapping);
+    return mapping.localTaskId;
+  });
+  const refreshLinked = async () => {
+    const { operationId } = connection.refresh(session, { ...version(), scope: { ...scope, linkedTaskIds: taskIds } });
+    return statusOf(connection, operationId);
+  };
+  return { linkedReplies, refreshLinked, second };
+}
+function linkedRow(connection: Connection, issueId: string) {
+  const row = connection.overview(session, {}).issues.find((mapping) => mapping.issueId === issueId);
+  assert(row);
+  return row;
+}
+startFixture('D5 a deleted linked issue (410) is marked unavailable and the refresh succeeds with the next one', async ({ connection, control, dependencies, version }) => {
+  const { linkedReplies, refreshLinked } = await linkTwo(connection, control, dependencies, version);
+  linkedReplies.set('/issues/31', jsonReply({ message: 'This issue was deleted' }, 410));
+  const calls = control.calls.length;
+  const result = await refreshLinked();
+  assert.equal(result.state, 'succeeded');
+  assert.equal(result.code ?? null, null);
+  const reads = control.calls.slice(calls).map(({ path }) => path).filter((path) => /\/issues\/\d+$/.test(path));
+  assert.deepEqual(reads.map((path) => path.split('/').at(-1)), ['31', '33']);
+  assert.equal(linkedRow(connection, '301').availability, 'unknown');
+  const second = linkedRow(connection, '303');
+  assert.equal(second.availability, 'observed');
+  assert.equal(second.remote.title, 'Second fixture issue');
+});
+startFixture('D5 a moved linked issue (301 to another repository) is marked unavailable; the Location is never requested', async ({ connection, control, dependencies, version }) => {
+  const { linkedReplies, refreshLinked } = await linkTwo(connection, control, dependencies, version);
+  const location = 'https://api.github.com/repos/other-org/other-repo/issues/7';
+  linkedReplies.set('/issues/31', jsonReply({ message: 'Moved Permanently', url: location }, 301, { location }));
+  const calls = control.calls.length;
+  const result = await refreshLinked();
+  assert.equal(result.state, 'succeeded');
+  assert.equal(control.calls.slice(calls).some(({ path }) => path.includes('other-org') || path.endsWith('/issues/7')), false);
+  assert.equal(linkedRow(connection, '301').availability, 'unknown');
+  assert.equal(linkedRow(connection, '303').availability, 'observed');
+});
+startFixture('D5 a missing linked issue (404) is still marked unavailable', async ({ connection, control, dependencies, version }) => {
+  const { linkedReplies, refreshLinked } = await linkTwo(connection, control, dependencies, version);
+  linkedReplies.set('/issues/31', jsonReply({ message: 'Not Found' }, 404));
+  const result = await refreshLinked();
+  assert.equal(result.state, 'succeeded');
+  assert.equal(linkedRow(connection, '301').availability, 'unknown');
+  assert.equal(linkedRow(connection, '303').availability, 'observed');
+});
+startFixture('D5 other statuses on a linked read keep their result (403, 500, 302, 307, 308)', async ({ connection, control, dependencies, version }) => {
+  const { linkedReplies, refreshLinked } = await linkTwo(connection, control, dependencies, version);
+  const location = { location: 'https://api.github.com/repos/other-org/other-repo/issues/7' };
+  const cases = [
+    [jsonReply({ message: 'Resource not accessible by integration' }, 403), 'PERMISSION_REQUIRED'],
+    [jsonReply({ message: 'Server Error' }, 500), 'NETWORK_FAILED'],
+    [jsonReply({ message: 'Found' }, 302, location), 'RESPONSE_INVALID'],
+    [jsonReply({ message: 'Temporary Redirect' }, 307, location), 'RESPONSE_INVALID'],
+    [jsonReply({ message: 'Permanent Redirect' }, 308, location), 'RESPONSE_INVALID'],
+  ] as const;
+  for (const [reply, code] of cases) {
+    linkedReplies.set('/issues/31', reply);
+    const result = await refreshLinked();
+    assert.equal(result.state, 'failed', code);
+    assert.equal(result.code, code);
+  }
+});
