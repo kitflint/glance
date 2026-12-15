@@ -499,3 +499,39 @@ test('P24 publishing routes reuse host authentication, method, origin and closed
   } finally { await host.stop(); }
 });
 
+// R170 D3: cancelling a publish preview or a publish says the operation was cancelled, never the sign-in.
+function hangUntilAborted(entered: () => void) {
+  return (input: { signal: AbortSignal }) => new Promise<never>((_, reject) => {
+    entered();
+    input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
+  });
+}
+testConnection('D3 cancelling a publish preview says the GitHub operation was cancelled, not the sign-in', async ({ board, control, connection }) => {
+  const id = add(board);
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  control.response = hangUntilAborted(entered);
+  const begin = connection.publishPreview(session, { expectedVersion: snapshot(board).version, items: [{ taskId: id, fields: ['title'] }] });
+  await Promise.race([started, delay(4000).then(() => { throw new Error('Preview request did not start'); })]);
+  connection.cancel(session, { operationId: begin.operationId });
+  const result = await waitStatus(connection, begin.operationId);
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'OPERATION_CANCELLED');
+  assert.equal(result.message, 'The GitHub operation was cancelled.');
+  assert(!JSON.stringify(result).includes('sign-in'));
+});
+testConnection('D3 cancelling a publish says the GitHub operation was cancelled, not the sign-in', async ({ board, control, connection }) => {
+  const reviewed = await preview(connection, board, [add(board)]);
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  control.response = hangUntilAborted(entered);
+  const dispatch = connection.publishConfirm(session, { expectedVersion: snapshot(board).version, operationId: reviewed.operationId,
+    confirmed: true, existingIssuesChecked: true });
+  await Promise.race([started, delay(4000).then(() => { throw new Error('Publish request did not start'); })]);
+  connection.cancel(session, { operationId: dispatch.operationId });
+  const result = await waitStatus(connection, dispatch.operationId);
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'OPERATION_CANCELLED');
+  assert.equal(result.message, 'The GitHub operation was cancelled.');
+  assert(!JSON.stringify(result).includes('sign-in'));
+});

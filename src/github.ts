@@ -408,7 +408,7 @@ type Work = {
   cleanup: 'pending' | 'complete' | 'unknown' | null; localDisconnected: boolean;
   expires: number; authUntil: number; owner?: Owner; pair?: TokenPair; userId?: string; task?: Promise<void>;
   monitor?: ReturnType<typeof setInterval>; cleanupEpochs?: Set<string>; selectionWriteEpoch?: string;
-  oldWork?: Promise<void>; prior?: Work; refresh?: boolean; cancelled?: boolean;
+  oldWork?: Promise<void>; prior?: Work; refresh?: boolean; signIn?: boolean; cancelled?: boolean;
   publication?: PublicationWork; sendingClosed?: boolean; publicationRecordingClosed?: boolean;
   publicationDeadline?: number;
 };
@@ -1023,6 +1023,7 @@ class GithubConnection {
     const work = this.#newWork(session, prepared, 'starting');
     this.#current = work;
     work.authUntil = this.#now() + 16 * minutes;
+    work.signIn = true;
     this.#monitor(work, true);
     this.#run(work, async () => {
       const target = this.#target(work.board);
@@ -1101,7 +1102,7 @@ class GithubConnection {
     work.sendingClosed = true;
     if (work.publication?.kind !== 'publishing') work.publication = undefined;
     if (work.localDisconnected || this.#terminal(work)) return operationStatus(work);
-    const code = work.refresh ? 'OPERATION_CANCELLED' : 'AUTH_CANCELLED';
+    const code = work.signIn ? 'AUTH_CANCELLED' : 'OPERATION_CANCELLED';
     if (work.refresh) this.#recordAttempt(work, 'cancelled', code);
     work.cancelled = true;
     work.preview = null;

@@ -431,3 +431,30 @@ startFixture('G10 an idle second adapter fences an in-flight owner and exposes o
     await other.close();
   }
 });
+// R170 D3: a cancelled device sign-in still says the sign-in was cancelled; a cancelled refresh says the operation was cancelled.
+startFixture('D3 cancelling a device sign-in still says GitHub sign-in was cancelled', async ({ connection, version }) => {
+  const { operationId } = connection.start(session, version());
+  await statusOf(connection, operationId, 'choosing-repository');
+  connection.cancel(session, { operationId });
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'AUTH_CANCELLED');
+  assert.equal(result.message, 'GitHub sign-in was cancelled.');
+});
+startFixture('D3 cancelling a refresh says the GitHub operation was cancelled and records the attempt as cancelled', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  const entered = deferred(), remote = deferred();
+  control.response = async () => { entered.release(); await remote.promise; return jsonReply({ installations: [responses.installation] }); };
+  const { operationId } = connection.refresh(session, { ...version(), scope });
+  try {
+    await Promise.race([entered.promise, delay(2500).then(() => { throw new Error('Request did not start'); })]);
+    connection.cancel(session, { operationId });
+  } finally { remote.release(); }
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'OPERATION_CANCELLED');
+  assert.equal(result.message, 'The GitHub operation was cancelled.');
+  const after = connection.overview(session, {});
+  assert.equal(after.lastAttempt?.outcome, 'cancelled');
+  assert.equal(after.lastAttempt?.code, 'OPERATION_CANCELLED');
+});
