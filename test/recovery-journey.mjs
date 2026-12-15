@@ -2,8 +2,8 @@
 // revision damaged (the way store.test.ts "cold recovery freezes a validated predecessor and restores into a fresh
 // generation" does it); Glance shows the recovery screen, the recovery backup is downloaded with Tab and Enter, and
 // imported into a new empty folder with "Restore original board identity", which brings back the earlier revision.
-// A 0-byte glance.sqlite (R157 S1) shows the recovery screen with no restore. Every request outside the local hosts is
-// blocked.
+// A 1-byte glance.sqlite shows the recovery screen with no restore; a 0-byte glance.sqlite left by a first setup that
+// was cut short (R157 S1) shows the first-setup screen. Every request outside the local hosts is blocked.
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,8 +19,9 @@ const fixture = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-recovery
 const damagedRoot = join(fixture, 'damaged');
 const restoreRoot = join(fixture, 'restore');
 const emptyFileRoot = join(fixture, 'empty-file');
+const zeroFileRoot = join(fixture, 'zero-byte-file');
 const state = join(fixture, 'state');
-for (const folder of [damagedRoot, restoreRoot, emptyFileRoot]) mkdirSync(folder);
+for (const folder of [damagedRoot, restoreRoot, emptyFileRoot, zeroFileRoot]) mkdirSync(folder);
 mkdirSync(state, { mode: 0o700 });
 
 const recoveryText = 'The latest changes are unknown. Quit and keep the original directory. Launch against a new empty directory and import a backup using Restore original board identity.';
@@ -160,8 +161,8 @@ try {
     assert.deepEqual(restored.close(), { closed: true });
   }
 
-  stage = 'a 0-byte glance.sqlite shows the recovery screen with no restore';
-  writeFileSync(join(emptyFileRoot, 'glance.sqlite'), Buffer.alloc(0), { flag: 'wx' });
+  stage = 'a 1-byte glance.sqlite shows the recovery screen with no restore';
+  writeFileSync(join(emptyFileRoot, 'glance.sqlite'), Buffer.from('x'), { flag: 'wx' });
   const emptyPage = await openOn(emptyFileRoot);
   await emptyPage.getByRole('heading', { name: 'Recovery only', exact: true }).waitFor();
   await emptyPage.locator('#recovery-detail').filter({ hasText: noRevisionText }).waitFor();
@@ -173,7 +174,15 @@ try {
     assert.equal(await emptyPage.evaluate(() => document.activeElement?.id === 'recover-download'), false, 'Tab never reaches a restore control');
   }
   await emptyPage.close();
-  assert.equal(readFileSync(join(emptyFileRoot, 'glance.sqlite')).length, 0, 'the 0-byte file is left as it was');
+  assert.deepEqual(readFileSync(join(emptyFileRoot, 'glance.sqlite')), Buffer.from('x'), 'the 1-byte file is left as it was');
+
+  stage = 'R157: a 0-byte glance.sqlite left by a first setup that was cut short shows the first-setup screen';
+  writeFileSync(join(zeroFileRoot, 'glance.sqlite'), Buffer.alloc(0), { flag: 'wx' });
+  const zeroPage = await openOn(zeroFileRoot);
+  await zeroPage.getByRole('heading', { name: 'Start a local board', exact: true }).waitFor();
+  assert.equal(await zeroPage.locator('#recovery').isVisible(), false, 'no recovery screen');
+  await zeroPage.close();
+  assert.equal(readFileSync(join(zeroFileRoot, 'glance.sqlite')).length, 0, 'the 0-byte file is left as it was');
 
   assert.deepEqual(errors, []);
   assert.equal(nativeDialogs, 0);

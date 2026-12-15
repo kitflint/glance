@@ -13,6 +13,7 @@ const pageSize = 4096;
 const maxPages = 4096;
 const mainFile = 'glance.sqlite';
 const sqliteHeaderSize = 100;
+const journalHeaderSize = 28;
 const sqliteMagic = Buffer.from('SQLite format 3\0', 'ascii');
 const fileNames = [mainFile, 'glance.sqlite-journal', 'glance.sqlite-wal', 'glance.sqlite-shm'] as const;
 const createState = 'CREATE TABLE state(slot INTEGER PRIMARY KEY CHECK(slot IN(1,2)), document TEXT NOT NULL, sha256 TEXT NOT NULL) STRICT';
@@ -175,6 +176,49 @@ export class SqliteStore {
     return main;
   }
 
+  /**
+   * R157 (Fable c39 decisions 8 and 9): a first setup that was cut short leaves an empty board file, and at most a
+   * rollback journal that records no page. Checked from the files only, and only while this store has opened no board.
+   */
+  #firstSetupNeverFinished(found: Map<(typeof fileNames)[number], BigIntStats>): boolean {
+    if (this.#db || this.#mainIdentity) return false;
+    const main = found.get(mainFile);
+    if (!main || main.size !== 0n || found.has('glance.sqlite-wal') || found.has('glance.sqlite-shm')) return false;
+    const journal = found.get('glance.sqlite-journal');
+    return !journal || this.#emptyJournal(journal);
+  }
+
+  /** A journal of at least 28 bytes whose record count (bytes 8 to 11) and original size (bytes 16 to 19) are zero. */
+  #emptyJournal(journal: BigIntStats): boolean {
+    if (journal.size < BigInt(journalHeaderSize)) return false;
+    const header = Buffer.alloc(journalHeaderSize);
+    let offset = 0;
+    let fd: number;
+    try {
+      fd = openSync(path.join(this.#root!, 'glance.sqlite-journal'), 'r');
+    } catch {
+      return false;
+    }
+    try {
+      if (!sameFile(journal, fstatSync(fd, { bigint: true }))) return false;
+      while (offset < header.length) {
+        const count = readSync(fd, header, offset, header.length - offset, offset);
+        if (count === 0) break;
+        offset += count;
+      }
+      if (!sameFile(journal, fstatSync(fd, { bigint: true }))) return false;
+    } catch {
+      return false;
+    } finally {
+      try {
+        closeSync(fd);
+      } catch {
+        throw new StoreError('IO_OUTCOME_UNKNOWN', 'The board journal handle could not be confirmed closed.');
+      }
+    }
+    return offset === header.length && header.readUInt32BE(8) === 0 && header.readUInt32BE(16) === 0;
+  }
+
   #verifyReadHeader(main: BigIntStats, rejectJournal: boolean): void {
     const header = Buffer.alloc(sqliteHeaderSize);
     const fd = openSync(path.join(this.#root!, mainFile), 'r');
@@ -302,6 +346,8 @@ export class SqliteStore {
   }
 
   openExisting(): boolean {
+    // R157: "not set up" before SQLite opens and before the reader's journal refusal; no file is changed.
+    if (this.#firstSetupNeverFinished(this.#files())) return false;
     const main = this.#existingFiles();
     if (!main) return false;
     this.#mainIdentity ??= main;
@@ -321,24 +367,41 @@ export class SqliteStore {
 
   initialize(boardId: string, generation: string, first: StoredDocument): void {
     this.#requireWriter();
-    if (this.#files().size > 0) {
+    const found = this.#files();
+    // R157: an empty board file left by a first setup that was cut short is set up again in place.
+    const reused = this.#firstSetupNeverFinished(found) ? found.get(mainFile) : undefined;
+    if (found.size > 0 && !reused) {
       throw new StoreError('ALREADY_EXISTS', 'A board or board sidecar already exists in this directory.');
     }
     const file = path.join(this.#root!, mainFile);
     let created = false;
+    let lostRace = false;
     try {
-      // GML-12: readable only by the user; SQLite gives its rollback journal the same mode.
-      const fd = openSync(file, 'wx', 0o600);
-      created = true;
-      closeSync(fd);
-      const main = this.#existingFiles();
-      if (!main) throw new Error('The new board file disappeared.');
+      let main = reused;
+      if (!main) {
+        // GML-12: readable only by the user; SQLite gives its rollback journal the same mode.
+        const fd = openSync(file, 'wx', 0o600);
+        created = true;
+        closeSync(fd);
+        main = this.#existingFiles();
+        if (!main) throw new Error('The new board file disappeared.');
+      }
       this.#mainIdentity = main;
       const db = this.#openConnection();
       this.#existingFiles();
       db.exec('PRAGMA page_size=4096; PRAGMA journal_mode=DELETE');
       this.#configure();
       this.begin(true);
+      // Fable c39 decision 10: another setup may have written this file since the checks above. Under the write lock
+      // the file must still be empty on disk; SQLite counts page 1 of an empty database once a write begins.
+      const current = lstatIfPresent(file);
+      const pages = this.#pragma('PRAGMA page_count', 'page_count');
+      if (typeof pages !== 'number' || pages > 1 || this.#pragma('PRAGMA application_id', 'application_id') !== 0 ||
+          !current || !sameFile(main, current) || current.size !== 0n) {
+        lostRace = true;
+        this.rollback();
+        throw new StoreError('ALREADY_EXISTS', 'A board was created by another process.');
+      }
       db.exec(createState);
       db.exec(createIdentity);
       db.exec('PRAGMA user_version=1; PRAGMA application_id=1262896972');
@@ -353,10 +416,11 @@ export class SqliteStore {
       }
       this.commit();
     } catch (error) {
+      if (lostRace) throw error;
       if (!created && systemCode(error) === 'EEXIST') {
         throw new StoreError('ALREADY_EXISTS', 'A board was created by another process.');
       }
-      if (created) {
+      if (created || reused) {
         throw new StoreError('RECOVERY_REQUIRED', 'Board initialization did not complete with a confirmed result.');
       }
       throw error;

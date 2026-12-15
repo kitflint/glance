@@ -1,9 +1,9 @@
 
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -318,4 +318,186 @@ storeTest('a concurrent writer cannot split a reader capture across two committe
   const predecessor = ok(reader.recoverySnapshot());
   assert(predecessor.available);
   assert.equal(predecessor.sourceVersion, second.version);
+});
+
+// R157 (cycle 39): a first setup that was cut short leaves an empty board file. Fable c39 decisions 8 to 11.
+function boardFiles(root: string) {
+  return readdirSync(root).sort().map((name) => {
+    const file = join(root, name);
+    const data = readFileSync(file);
+    const stat = lstatSync(file, { bigint: true });
+    return { name, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), mtime: stat.mtimeNs, ino: stat.ino };
+  });
+}
+
+function emptyBoardFile(file: string) {
+  writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+}
+
+/** A rollback journal header as SQLite leaves it beside an empty board file (R157 A1, S2); bytes 28 to 511 zero. */
+function journalBytes(size = 512, records = 0, originalPages = 0) {
+  const data = Buffer.alloc(size);
+  if (size >= 28) {
+    data.writeUInt32BE(records, 8);
+    data.writeUInt32BE(0x148b88d7, 12);
+    data.writeUInt32BE(originalPages, 16);
+    data.writeUInt32BE(512, 20);
+    data.writeUInt32BE(4096, 24);
+  } else {
+    data.fill(0);
+  }
+  return data;
+}
+
+/** Ends a child process hard inside a first setup, as R157's t2-c22-kill-child.mjs does: at commit (S2) or before BEGIN (S3). */
+function killedSetup(root: string, mode: 'commit' | 'begin') {
+  const code = `
+    const { SqliteStore } = await import(${JSON.stringify(new URL('../src/store.ts', import.meta.url).href)});
+    const { openBoard } = await import(${JSON.stringify(new URL('../src/board.ts', import.meta.url).href)});
+    const kill = () => { process.kill(process.pid, 'SIGKILL'); };
+    if (process.env.KFG_KILL_AT === 'commit') SqliteStore.prototype.commit = function () { kill(); };
+    else { const begin = SqliteStore.prototype.begin; SqliteStore.prototype.begin = function (write) { if (write) kill(); return begin.call(this, write); }; }
+    const result = openBoard(process.env.KFG_KILL_ROOT).initialize({ kind: 'blank', name: 'Killed setup' });
+    console.log('NOT KILLED: ' + JSON.stringify(result));`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    encoding: 'utf8', timeout: 30_000, env: { ...process.env, KFG_KILL_ROOT: root, KFG_KILL_AT: mode },
+  });
+  assert(!child.stdout.includes('NOT KILLED'), child.stdout);
+  assert(child.status !== 0 || child.signal === 'SIGKILL', JSON.stringify({ status: child.status, signal: child.signal, stderr: child.stderr }));
+}
+
+function setUpAgain(owned: OwnedFixtures, root: string, name: string) {
+  const before = lstatSync(join(root, 'glance.sqlite'), { bigint: true });
+  const board = openTracked(owned, root);
+  const made = ok(board.initialize({ kind: 'blank', name }));
+  const after = lstatSync(join(root, 'glance.sqlite'), { bigint: true });
+  assert.equal(after.ino, before.ino, 'setup keeps the same board file');
+  assert.equal(after.dev, before.dev, 'setup keeps the same board file');
+  assert.deepEqual(board.close(), { closed: true });
+  const reopened = openTracked(owned, root);
+  const read = ok(reopened.read());
+  assert(read.initialized);
+  assert.equal(read.snapshot.boardId, made.snapshot.boardId);
+  assert.equal(read.version, made.version);
+  return made;
+}
+
+storeTest('R157 a: a 0-byte board file with nothing else reads as not set up and changes no file', (t, owned) => {
+  const { root, file } = fixture(owned);
+  emptyBoardFile(file);
+  const before = boardFiles(root);
+  assert.deepEqual(openTracked(owned, root).read(), { initialized: false });
+  assert.deepEqual(openTracked(owned, root).read(), { initialized: false });
+  assert.deepEqual(boardFiles(root), before);
+});
+
+storeTest('R157 b: setup runs again on a 0-byte board file and keeps the same file', (t, owned) => {
+  const { root, file } = fixture(owned);
+  emptyBoardFile(file);
+  setUpAgain(owned, root, 'Set up again');
+  assert.deepEqual(readdirSync(root).sort(), ['glance.sqlite']);
+});
+
+for (const [mode, state] of [['commit', 'S2'], ['begin', 'S3']] as const) {
+  storeTest(`R157 c: a first setup killed ${mode === 'commit' ? 'at commit' : 'before BEGIN'} (${state}) reads as not set up and can be set up again`, (t, owned) => {
+    const { root } = fixture(owned);
+    killedSetup(root, mode);
+    const left = boardFiles(root);
+    assert.equal(left[0].name, 'glance.sqlite');
+    assert.equal(left[0].bytes, 0);
+    if (state === 'S2') {
+      assert.deepEqual(left.map((entry) => entry.name), ['glance.sqlite', 'glance.sqlite-journal']);
+      assert(left[1].bytes >= 28, 'the killed setup left its rollback journal');
+    } else {
+      assert.deepEqual(left.map((entry) => entry.name), ['glance.sqlite']);
+    }
+    assert.deepEqual(openTracked(owned, root).read(), { initialized: false });
+    assert.deepEqual(boardFiles(root), left, 'a read leaves both files as they are');
+    setUpAgain(owned, root, 'After a killed setup');
+  });
+}
+
+for (const [label, journal] of [
+  ['original size 1', journalBytes(512, 0, 1)],
+  ['27 bytes', journalBytes(27)],
+  ['record count 1', journalBytes(512, 1, 0)],
+] as const) {
+  storeTest(`R157 d: a journal with ${label} beside a 0-byte file keeps today's refusals`, (t, owned) => {
+    const { root, file } = fixture(owned);
+    emptyBoardFile(file);
+    writeFileSync(file + '-journal', journal, { flag: 'wx', mode: 0o600 });
+    const before = boardFiles(root);
+    assert.equal(errorCode(openTracked(owned, root).initialize({ kind: 'blank', name: 'Refused' })), 'ALREADY_EXISTS');
+    assert.deepEqual(boardFiles(root), before, 'setup changes no file');
+    const read = openTracked(owned, root).read();
+    assert.equal(errorCode(read), 'RECOVERY_REQUIRED', JSON.stringify(read));
+    const main = boardFiles(root).find((entry) => entry.name === 'glance.sqlite');
+    assert.deepEqual(main, before[0], 'the board file stays byte for byte');
+  });
+}
+
+storeTest('R157 e: a 1-byte board file and a SQLite file with another application id keep today\'s refusals', (t, owned) => {
+  const one = fixture(owned);
+  writeFileSync(one.file, 'x', { flag: 'wx', mode: 0o600 });
+  const other = fixture(owned);
+  rawUpdate(other.file, (db) => db.exec('PRAGMA page_size=4096; PRAGMA journal_mode=DELETE; PRAGMA application_id=7; CREATE TABLE other(x)'));
+  for (const { root } of [one, other]) {
+    const before = boardFiles(root);
+    assert.equal(errorCode(openTracked(owned, root).read()), 'RECOVERY_REQUIRED');
+    assert.equal(errorCode(openTracked(owned, root).initialize({ kind: 'blank', name: 'Refused' })), 'ALREADY_EXISTS');
+    assert.deepEqual(boardFiles(root), before);
+  }
+});
+
+for (const sidecar of ['glance.sqlite-wal', 'glance.sqlite-shm']) {
+  storeTest(`R157 f: ${sidecar} beside a 0-byte board file stays RECOVERY_REQUIRED`, (t, owned) => {
+    const { root, file } = fixture(owned);
+    emptyBoardFile(file);
+    writeFileSync(join(root, sidecar), '', { flag: 'wx', mode: 0o600 });
+    const before = boardFiles(root);
+    assert.equal(errorCode(openTracked(owned, root).read()), 'RECOVERY_REQUIRED');
+    assert.equal(errorCode(openTracked(owned, root).initialize({ kind: 'blank', name: 'Refused' })), 'ALREADY_EXISTS');
+    assert.deepEqual(boardFiles(root), before);
+  });
+}
+
+storeTest('R157 g: a setup that loses the race to another setup refuses and the other board stays whole', (t, owned) => {
+  const { root, file } = fixture(owned);
+  emptyBoardFile(file);
+  const late = openTracked(owned, root);
+  const first = openTracked(owned, root);
+  const begin = SqliteStore.prototype.begin;
+  const won: { board?: Initialized } = {};
+  const hook = t.mock.method(SqliteStore.prototype, 'begin', function (this: SqliteStore, write: boolean) {
+    if (write && !won.board) {
+      hook.mock.restore();
+      won.board = ok(first.initialize({ kind: 'blank', name: 'First to commit' }));
+    }
+    return begin.call(this, write);
+  });
+  const refused = late.initialize({ kind: 'blank', name: 'Late setup' });
+  hook.mock.restore();
+  const winner = won.board;
+  assert(winner, 'the other setup ran between the late setup\'s checks and its BEGIN IMMEDIATE');
+  assert.deepEqual(refused, { error: { code: 'ALREADY_EXISTS', message: 'A board was created by another process.' } });
+  const read = ok(openTracked(owned, root).read());
+  assert(read.initialized);
+  assert.equal(read.snapshot.boardId, winner.snapshot.boardId);
+  assert.deepEqual(read.snapshot, winner.snapshot);
+});
+
+// Today's code for this state is IO_NOT_COMMITTED on every read of the same store (probed in cycle 39, before the
+// R157 change); the point of the test is that the store that had the board open never answers "not set up".
+storeTest('R157 h: a board that was open and is then cut to 0 bytes is refused on the same store, never not set up', (t, owned) => {
+  const { root, file } = fixture(owned);
+  const board = openTracked(owned, root);
+  ok(board.initialize({ kind: 'blank', name: 'Open board' }));
+  assert(ok(board.read()).initialized);
+  truncateSync(file, 0);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const read = board.read();
+    assert(!('initialized' in read), JSON.stringify(read));
+    assert.equal(errorCode(read), 'IO_NOT_COMMITTED', JSON.stringify(read));
+  }
+  assert.deepEqual(readdirSync(root), ['glance.sqlite']);
 });

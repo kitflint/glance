@@ -276,3 +276,24 @@ readerTest('read-only store rejects every mutation before touching a missing boa
     assert.deepEqual(bytes(root), []);
   } finally { store.close(); }
 });
+
+// R157 (cycle 39): S1 is an empty board file alone; S2 adds the 512-byte journal a setup killed at commit leaves
+// (R157 A1: zero magic, record count 0, a nonce, original size 0 pages, sector 512, page 4096, the rest zero).
+for (const state of ['S1', 'S2'] as const) {
+  readerTest(`R157 j: the read-only reader sees a first setup cut short (${state}) as not set up and changes no file`, ({ root, file, reader }) => {
+    writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+    if (state === 'S2') {
+      const journal = Buffer.alloc(512);
+      journal.writeUInt32BE(0x148b88d7, 12);
+      journal.writeUInt32BE(512, 20);
+      journal.writeUInt32BE(4096, 24);
+      writeFileSync(file + '-journal', journal, { flag: 'wx', mode: 0o600 });
+    }
+    const before = bytes(root);
+    const board = reader();
+    assert.deepEqual(board.read(), { initialized: false });
+    assert.deepEqual(board.read(), { initialized: false });
+    assert.deepEqual(bytes(root), before);
+    assert.deepEqual(readdirSync(root).sort(), state === 'S2' ? ['glance.sqlite', 'glance.sqlite-journal'] : ['glance.sqlite']);
+  });
+}

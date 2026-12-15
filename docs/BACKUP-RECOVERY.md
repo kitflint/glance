@@ -14,7 +14,7 @@ Use **Prepare export** for a private package from the displayed saved revision. 
 
 Use **Public report** for a shareable snapshot. Choose **Prepare public preview**, inspect the contents and file hashes, then confirm the exact snapshot. Confirmation and each download check the saved revision again. A label or revision change clears the prepared package. Public HTML is a standalone dashboard, Markdown is a text report, and public JSON is a data export. Downloads stay local. Use the full private JSON for restoration. See [Privacy](PRIVACY.md) for the public fields and exclusions.
 
-If recovery mode offers **Download recovery backup**, save the validated previous revision. It may omit later changes. If no predecessor is available, use a previously saved full backup. Preserve the original directory, including `glance.sqlite` and any journal sidecars. Quit and confirm exit before starting Glance against a new empty directory. Do not repair a damaged board by deleting, swapping or editing its SQLite files in place.
+If recovery mode offers **Download recovery backup**, save the validated previous revision. It may omit later changes. If no predecessor is available, use a previously saved full backup. Preserve the original directory, including `glance.sqlite` and any journal sidecars. Quit and confirm exit before starting Glance against a new empty directory. Do not repair a damaged board by deleting, swapping or editing its SQLite files in place. If Glance's first setup was cut short and left an empty board file, Glance shows the first-setup screen again; an empty file holds no board.
 
 | Import as | Identity and history |
 | --- | --- |

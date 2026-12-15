@@ -453,3 +453,21 @@ hostTest('untrusted structure allows an authenticated unavailable-recovery sessi
   await host.stop();
   assert.deepEqual(readFileSync(path), original);
 });
+
+hostTest('R157 i: start-up on an empty board file left by a first setup gives the not-set-up board, then setup succeeds', async (t, fixture) => {
+  const path = join(fixture.root, 'glance.sqlite');
+  writeFileSync(path, '', { flag: 'wx', mode: 0o600 });
+  const host = await fixture.open();
+  const headers = await session(host);
+  const board = await exchange(host.origin, '/api/board', { headers });
+  assert.equal(board.status, 200);
+  assert.deepEqual(json(board), { ok: true, initialized: false });
+  assert.deepEqual(readdirSync(fixture.root), ['glance.sqlite']);
+  assert.equal(readFileSync(path).length, 0);
+  const created = await post(host.origin, '/api/initialize', headers, { kind: 'blank', name: 'After a cut-short setup' });
+  assert.equal(created.status, 200, created.body.toString('utf8'));
+  const after = json(await exchange(host.origin, '/api/board', { headers }));
+  assert.equal(after.ok, true);
+  assert.equal(after.initialized, true);
+  assert.equal(after.snapshot.project.name, 'After a cut-short setup');
+});
