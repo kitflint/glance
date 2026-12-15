@@ -122,6 +122,113 @@ async function cachedClearInterleave(page) {
   await page.getByText('Cached observations (1)', { exact: true }).waitFor();
 }
 
+// R170 C8: an outside board change (another session of the same host) while the GitHub panel is open.
+const pathOf = (request) => new URL(request.url()).pathname;
+
+async function outsideWrite(page, path, body) {
+  return page.evaluate(async ({ path, body }) => {
+    const authorization = 'Bearer ' + sessionStorage.getItem('kitflint.glance.session');
+    const board = await fetch('/api/board', { headers: { Authorization: authorization } }).then((response) => response.json());
+    const task = board.snapshot.tasks.find(({ title }) => title === body.title);
+    const payload = { boardId: board.snapshot.boardId, expectedVersion: board.version };
+    const sent = path === '/api/change'
+      ? { ...payload, operation: { type: 'task.edit', id: task.id, fields: { title: body.next } } }
+      : { ...payload, taskId: task.id };
+    const reply = await fetch(path, { method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify(sent) });
+    if (!reply.ok) throw new Error('Outside write failed: ' + path + ' ' + reply.status);
+    return board.version;
+  }, { path, body });
+}
+
+const outsideTitle = (page, title, next) => outsideWrite(page, '/api/change', { title, next });
+const boardVersion = (page) => page.evaluate(async () => {
+  const authorization = 'Bearer ' + sessionStorage.getItem('kitflint.glance.session');
+  return (await fetch('/api/board', { headers: { Authorization: authorization } }).then((response) => response.json())).version;
+});
+// Waits until the panel has a label with exactly this text (also inside a closed details element).
+const panelLabel = (page, text) => page.waitForFunction((text) => [...document.querySelectorAll('#github-content label')]
+  .some((label) => label.textContent.trim() === text), text, { timeout: 10000 });
+const focusKey = (page) => page.evaluate(() => document.activeElement?.dataset.focusKey ?? null);
+
+async function outsideChangeKeepsForms(page) {
+  const panel = page.locator('#github-panel');
+  const firstPage = page.getByLabel('First page');
+  const category = page.getByLabel('Category');
+  const issueGroup = panel.getByRole('group', { name: 'Issue #31', exact: true });
+  // Stage 1: a choice, typed text, two ticks and the focus survive an outside task title change.
+  await category.selectOption('workflow-runs');
+  await firstPage.fill('7');
+  await panel.getByText('Review GitHub changes', { exact: true }).click();
+  await issueGroup.getByLabel('Local edit', { exact: true }).check();
+  await issueGroup.getByLabel('Title', { exact: true }).check();
+  await firstPage.focus();
+  const keyBefore = await focusKey(page);
+  await outsideTitle(page, 'Local edit', 'Outside title');
+  await panelLabel(page, 'Outside title');
+  await page.waitForFunction(() => document.querySelector('#github-message').textContent === '');
+  assert.equal(await category.inputValue(), 'workflow-runs');
+  assert.equal(await firstPage.inputValue(), '7');
+  assert(await issueGroup.getByLabel('Outside title', { exact: true }).isChecked());
+  assert(await issueGroup.getByLabel('Title', { exact: true }).isChecked());
+  assert.equal(keyBefore, 'github-scope-page');
+  assert.equal(await focusKey(page), keyBefore);
+  assert(await firstPage.evaluate((element) => element === document.activeElement));
+
+  // Stage 2: typing while the automatic reload runs is kept; a command from the old controls sends nothing.
+  const origin = new URL(page.url()).origin;
+  const entered = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  const refreshes = [];
+  const record = (request) => { if (pathOf(request) === '/api/github/refresh') refreshes.push(request); };
+  page.on('request', record);
+  await page.route(origin + '/api/github/overview', async (route) => { entered.resolve(); await gate.promise; await route.continue(); }, { times: 1 });
+  try {
+    await outsideTitle(page, 'Outside title', 'Outside title 2');
+    await wait(entered.promise, 'The automatic reload did not start', 10000);
+    await firstPage.fill('12');
+    await page.getByRole('button', { name: 'Refresh selected scope' }).click();
+  } finally { gate.resolve(); }
+  await panelLabel(page, 'Outside title 2');
+  await page.waitForFunction(() => document.querySelector('#github-message').textContent === '');
+  page.off('request', record);
+  assert.equal(await firstPage.inputValue(), '12');
+  assert.equal(refreshes.length, 0);
+
+  // Stage 3: the next command from the panel carries the new version and succeeds.
+  // Stage 6: the person's own command still reloads the panel as today (the form comes back with its defaults).
+  await firstPage.fill('1');
+  await category.selectOption('releases');
+  const version = await boardVersion(page);
+  const sent = page.waitForRequest((request) => pathOf(request) === '/api/github/refresh');
+  const replied = page.waitForResponse((response) => pathOf(response.request()) === '/api/github/refresh');
+  await page.getByRole('button', { name: 'Refresh selected scope' }).click();
+  assert.equal((await sent).postDataJSON().expectedVersion, version);
+  assert((await replied).ok());
+  await page.waitForFunction(() => document.querySelector('#github-message').textContent === '');
+  assert.equal(await category.inputValue(), 'issues');
+  assert.equal(await panel.getByText('Review GitHub changes', { exact: true }).locator('..').evaluate((details) => details.open), false);
+
+  // Stage 4: the outside change removes what a tick belonged to (the issue is unlinked): that tick is dropped, the
+  // other values stay and the page logs no error.
+  const errors = [];
+  const logged = (message) => { if (message.type() === 'error') errors.push(message.text()); };
+  page.on('console', logged);
+  await firstPage.fill('5');
+  await panel.getByLabel('#31 Outside title 2', { exact: true }).check();
+  await outsideWrite(page, '/api/github/unlink', { title: 'Outside title 2' });
+  await panel.getByRole('heading', { name: 'Linked issues' }).waitFor({ state: 'detached', timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector('#github-message').textContent === '');
+  page.off('console', logged);
+  assert.equal(await panel.getByLabel('#31 Outside title 2', { exact: true }).count(), 0);
+  assert.equal(await category.inputValue(), 'issues');
+  assert.equal(await firstPage.inputValue(), '5');
+  assert.deepEqual(errors, []);
+  // Stage 5 (an open publish preview is still invalidated by an outside change) needs the publication fixture: the
+  // configured one lacks the read permission a preview needs. It is the unchanged stage "Board acceptance invalidates an
+  // already-reviewed preview" in github-publication-journey.mjs, whose board edit takes the same automatic reload path.
+}
+
 async function connected(page, root) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByText('TEST-1234', { exact: true }).waitFor();
@@ -168,6 +275,7 @@ async function connected(page, root) {
   await page.getByText('Cached observations (2)', { exact: true }).waitFor();
   await page.getByLabel('Category').selectOption('pull-request-reviews');
   assert.deepEqual(await page.locator('#github-panel select option', { hasText: '#41' }).allInnerTexts(), ['#41 · open · into main']);
+  await outsideChangeKeepsForms(page);
   await page.getByRole('button', { name: 'Disconnect locally' }).click();
   await page.getByText('Local credential cleanup confirmed.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Review or revoke access on GitHub' }).getAttribute('href'),

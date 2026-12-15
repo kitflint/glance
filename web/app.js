@@ -1611,6 +1611,8 @@ let githubBusy = false;
 let githubRetire = null;
 let githubPublicationFocus = '';
 let githubPendingPreviewId = null;
+// R170 C8: set while an automatic reload (the board changed from outside) keeps the panel's controls on screen.
+let githubKeepForms = false;
 
 async function invalidateGithubPreview(operationId) {
   if (!operationId || !token) return;
@@ -1647,6 +1649,7 @@ function setGithubPanel(open, focus = false) {
   githubPanelEpoch++;
   githubOverviewRequest++;
   githubLoading = false;
+  githubKeepForms = false;
   clearTimeout(githubTimer);
   githubView = null;
   githubOperation = null;
@@ -1687,20 +1690,24 @@ function acceptGithubBoard({ changed, boardChanged, fromGithubRead, refreshGithu
       githubRetire = null;
     }
   }
-  if (!fromGithubRead && (changed || refreshGithub) && githubVisible(githubPanelEpoch)) return loadGithub();
+  // R170 C8: a reload the person's own GitHub command did not ask for (refreshGithub unset) keeps their forms.
+  if (!fromGithubRead && (changed || refreshGithub) && githubVisible(githubPanelEpoch)) return loadGithub(false, !refreshGithub);
 }
 
-async function loadGithub(keepMessage = false) {
+async function loadGithub(keepMessage = false, keepForms = false) {
   const epoch = githubPanelEpoch;
   if (!confirmed || !githubVisible(epoch)) return;
   const request = ++githubOverviewRequest;
   let expectedBoard = { boardId: confirmed.snapshot.boardId, version: confirmed.version };
   const current = () => githubVisible(epoch) && request === githubOverviewRequest && overviewMatchesBoard(expectedBoard);
   githubLoading = true;
+  // R170 C8: an automatic reload leaves the shown controls in place, so typing goes on while the state is read;
+  // githubView is still cleared, so no command can leave from them (githubActionCurrent fails until the new render).
+  githubKeepForms = keepForms && (githubKeepForms || githubView !== null);
   githubView = null;
   clearTimeout(githubTimer);
   if (!keepMessage) githubMessage('Reading the saved GitHub state…');
-  renderGithub();
+  if (!githubKeepForms) renderGithub();
   try {
     const view = await api('/api/github/overview', {});
     if (!current()) return;
@@ -1826,12 +1833,54 @@ function githubButton(label, key, action, className) {
   return button(label, action, className, 'github-' + key);
 }
 
-function githubCheckbox(label, value, onChange) {
+function githubCheckbox(label, value, onChange, focusKey) {
   const input = node('input');
   input.type = 'checkbox';
   input.value = value;
   if (onChange) input.addEventListener('change', onChange);
+  if (focusKey) input.dataset.focusKey = focusKey;
   return node('label', 'check-row', input, ' ' + label);
+}
+
+// R170 C8: what the person typed, chose, ticked or opened in the panel, by focus key (keys name what a control is
+// for, never its position), and the caret of the focused control.
+function githubFormState(target) {
+  const values = new Map();
+  for (const element of target.querySelectorAll('[data-focus-key]')) {
+    const key = element.dataset.focusKey;
+    if (element instanceof HTMLDetailsElement) values.set(key, { open: element.open });
+    else if (element instanceof HTMLInputElement && element.type === 'checkbox') values.set(key, { checked: element.checked });
+    else if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) values.set(key, { value: element.value });
+  }
+  const active = document.activeElement;
+  let caret = null;
+  if (target.contains(active) && active.dataset.focusKey) {
+    try {
+      if (typeof active.selectionStart === 'number') caret = [active.selectionStart, active.selectionEnd, active.selectionDirection];
+    } catch { /* this input type has no caret */ }
+  }
+  return { values, caret };
+}
+
+// Puts the carried values into the new controls with the same key. A key that no longer exists is skipped, a disabled
+// or read-only control keeps its new state, and a choice is kept only if that option still exists. Controls are taken
+// in document order with their change event, so a task's tick enables its field ticks before those are restored.
+function restoreGithubForms(target, { values }) {
+  for (const element of target.querySelectorAll('[data-focus-key]')) {
+    const saved = values.get(element.dataset.focusKey);
+    if (!saved) continue;
+    if (Object.hasOwn(saved, 'open')) { element.open = saved.open; continue; }
+    if (element.disabled || element.readOnly) continue;
+    if (Object.hasOwn(saved, 'checked')) {
+      if (element.type !== 'checkbox' || element.checked === saved.checked) continue;
+      element.checked = saved.checked;
+    } else {
+      if (element.value === saved.value) continue;
+      if (element instanceof HTMLSelectElement && ![...element.options].some((option) => option.value === saved.value)) continue;
+      element.value = saved.value;
+    }
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 }
 
 function githubChooser(origin, operation) {
@@ -1855,7 +1904,8 @@ function githubChooser(origin, operation) {
       choices.append(node('p', 'muted', 'No accessible repositories on this page. Include the repository in the App installation, then check again.'));
     }
     for (const repo of operation.repositories ?? []) {
-      const confirm = githubCheckbox('Use ' + repo.owner + '/' + repo.name + ' · ' + repo.visibility + ' · ID ' + repo.id, repo.id);
+      const confirm = githubCheckbox('Use ' + repo.owner + '/' + repo.name + ' · ' + repo.visibility + ' · ID ' + repo.id, repo.id,
+        undefined, 'github-repository-confirm-' + repo.id);
       const select = githubButton('Confirm repository', 'repository-' + repo.id, () => githubCommand('select',
         { ...githubVersion(origin), operationId: operation.operationId, repositoryId: repo.id }, { origin }), 'primary');
       select.disabled = true;
@@ -1881,6 +1931,10 @@ function githubScope(origin) {
   const page = node('input');
   const pages = node('input');
   const submit = node('button', 'primary', 'Refresh selected scope');
+  kind.dataset.focusKey = 'github-scope-kind';
+  pull.dataset.focusKey = 'github-scope-pull';
+  page.dataset.focusKey = 'github-scope-page';
+  pages.dataset.focusKey = 'github-scope-pages';
   for (const [value, label] of githubKinds) kind.append(new Option(label, value));
   for (const fact of view.facts.filter((fact) => fact.kind === 'pull-request')) {
     pull.append(new Option('#' + fact.number + ' · ' + fact.state + (fact.baseRef ? ' · into ' + fact.baseRef : ''), fact.id));
@@ -1892,7 +1946,10 @@ function githubScope(origin) {
     field.value = '1';
     field.required = true;
   }
-  for (const mapping of view.issues) links.append(githubCheckbox('#' + mapping.number + ' ' + mapping.local.title, mapping.localTaskId));
+  for (const mapping of view.issues) {
+    links.append(githubCheckbox('#' + mapping.number + ' ' + mapping.local.title, mapping.localTaskId, undefined,
+      'github-scope-link-' + mapping.localTaskId));
+  }
   function showScopeFields() {
     pullLabel.hidden = kind.value !== 'pull-request-reviews';
     links.hidden = kind.value !== 'issues' || !view.issues.length;
@@ -1936,7 +1993,7 @@ function githubPreview(origin, operation) {
       continue;
     }
     list.append(githubCheckbox('#' + issue.number + ' ' + issue.values.title, issue.issueId,
-      () => { submit.disabled = !list.querySelector('input:checked'); }));
+      () => { submit.disabled = !list.querySelector('input:checked'); }, 'github-import-' + issue.issueId));
   }
   list.append(submit);
   return list;
@@ -1967,6 +2024,7 @@ function githubMappedIssue(origin, mapping) {
   state.append(new Option('Open', 'open'), new Option('Closed', 'closed'));
   state.value = mapping.local.state;
   const taskId = mapping.localTaskId;
+  state.dataset.focusKey = 'github-issue-state-choice-' + taskId;
   article.append(node('div', 'github-fields', node('label', '', 'Local issue state', state),
     githubButton('Save issue state', 'state-' + taskId,
       () => githubCommand('issue-state', { ...githubVersion(origin), taskId, state: state.value }, { changesBoard: true, origin })),
@@ -1993,10 +2051,13 @@ function githubCache(origin) {
   const { view } = origin;
   const reviewed = githubVersion(origin);
   const cache = node('details', '', node('summary', '', 'Manage cached observations'));
+  cache.dataset.focusKey = 'github-cache-details';
   const kinds = node('fieldset', 'github-choices', node('legend', '', 'Kinds to clear'));
-  const confirmedClear = githubCheckbox('Clear the selected kinds from this board.', '');
+  const confirmedClear = githubCheckbox('Clear the selected kinds from this board.', '', undefined, 'github-cache-confirm');
   const count = new Map(githubFactKinds.map(([kind]) => [kind, view.facts.filter((fact) => fact.kind === kind).length]));
-  for (const [kind, label] of githubFactKinds) kinds.append(githubCheckbox(label + ' (' + count.get(kind) + ')', kind));
+  for (const [kind, label] of githubFactKinds) {
+    kinds.append(githubCheckbox(label + ' (' + count.get(kind) + ')', kind, undefined, 'github-cache-kind-' + kind));
+  }
   const clear = githubButton('Clear selected observations', 'clear', async () => {
     const values = [...kinds.querySelectorAll('input:checked')].map((control) => control.value);
     if (!confirmedClear.firstElementChild.checked || !values.length || !githubActionCurrent(origin)) return;
@@ -2034,18 +2095,20 @@ const publishStateLabels = { prepared: 'Prepared', 'not-sent': 'Not sent', rejec
 function publicationSelector(origin, tasks) {
   const { view } = origin;
   const details = node('details', 'github-publication', node('summary', '', 'Review GitHub changes'));
+  details.dataset.focusKey = 'github-publish-details';
   const form = node('form', '');
   const groups = [];
   const mappings = new Map(view.issues.map((row) => [row.localTaskId, row]));
   for (const task of tasks) {
     const mapping = mappings.get(task.id);
-    const select = githubCheckbox(task.title, task.id);
+    const select = githubCheckbox(task.title, task.id, undefined, 'github-publish-task-' + task.id);
     const toggle = select.firstElementChild;
     const group = node('fieldset', '', node('legend', 'github-value', mapping ? 'Issue #' + mapping.number : 'New open issue'), select);
     const fields = [];
     if (!mapping) group.append(node('p', 'muted', 'Title is included. Description is optional.'));
     for (const key of mapping ? ['title', 'body', 'state'] : ['body']) {
-      const label = githubCheckbox(mapping ? publishFieldLabels[key] : 'Include description', key);
+      const label = githubCheckbox(mapping ? publishFieldLabels[key] : 'Include description', key, undefined,
+        'github-publish-task-' + task.id + '-' + key);
       const input = label.firstElementChild;
       input.disabled = true;
       toggle.addEventListener('change', () => { input.disabled = !toggle.checked; input.checked = false; });
@@ -2176,6 +2239,7 @@ function publicationHistory(origin) {
     number.step = '1';
     number.value = issue ? String(issue.number) : '';
     number.readOnly = Boolean(issue);
+    number.dataset.focusKey = 'github-inspect-number-' + row;
     return node('div', 'github-fields', node('label', '', 'Issue number', number),
       githubButton('Inspect GitHub issue', 'inspect-' + row, () => {
         const issueNumber = Number(number.value);
@@ -2207,7 +2271,7 @@ function publicationHistory(origin) {
       card.append(inspect(intent.id, known));
     }
     if (row.retirable) {
-      const choose = githubCheckbox('Archive this publication record', intent.id);
+      const choose = githubCheckbox('Archive this publication record', intent.id, undefined, 'github-archive-record-' + intent.id);
       candidates.push(choose.firstElementChild);
       card.append(choose);
     }
@@ -2266,8 +2330,12 @@ function publicationArchivePreview(origin, receipt) {
 }
 
 function renderGithub() {
+  // R170 C8: while an automatic reload reads the state, the shown controls stay as they are (see loadGithub).
+  if (githubLoading && githubKeepForms) return;
   const target = id('github-content');
   const key = target.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
+  const carried = githubKeepForms ? githubFormState(target) : null;
+  githubKeepForms = false;
   const epoch = githubPanelEpoch, operation = githubOperation;
   const view = !githubLoading && overviewMatchesBoard(githubView) ? githubView : null;
   const origin = { view, epoch };
@@ -2336,6 +2404,7 @@ function renderGithub() {
       (githubKinds.find(([kind]) => kind === row.kind)?.[1] ?? row.kind) + ' · ' + row.count + ' · ' + row.completeness + ' · observed ' + when(row.observedAt)), row.observedAt));
     if (view.facts.length) {
       const facts = node('details', '', node('summary', '', 'Cached observations (' + view.facts.length + ')'));
+      facts.dataset.focusKey = 'github-facts-details';
       for (const fact of view.facts) facts.append(stamped(node('p', 'github-value', factText(fact) + ' · observed ' + when(fact.observedAt)), fact.observedAt));
       content.push(facts, githubCache(origin));
     }
@@ -2344,11 +2413,18 @@ function renderGithub() {
     if (githubRetire) content.push(publicationArchivePreview(origin, githubRetire));
   }
   target.replaceChildren(...content.filter(Boolean));
+  if (carried) restoreGithubForms(target, carried);
   id('close-github').textContent = operation?.publication?.kind === 'publishing' && !githubFinished.has(operation.state)
     ? 'Close GitHub (sent requests may complete)' : 'Close GitHub';
   const focusMarker = publicationFocus ? operation.operationId + ':' + publicationFocus : '';
   if (focusMarker && focusMarker !== githubPublicationFocus && id(publicationFocus)) id(publicationFocus).focus();
-  else if (key) ([...target.querySelectorAll('[data-focus-key]')].find((element) => element.dataset.focusKey === key) ?? id('github-title')).focus();
+  else if (key) {
+    const match = [...target.querySelectorAll('[data-focus-key]')].find((element) => element.dataset.focusKey === key);
+    (match ?? id('github-title')).focus();
+    if (match && carried?.caret) {
+      try { match.setSelectionRange(...carried.caret); } catch { /* this input type has no caret */ }
+    }
+  }
   githubPublicationFocus = focusMarker;
 }
 
