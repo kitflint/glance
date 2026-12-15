@@ -458,3 +458,43 @@ startFixture('D3 cancelling a refresh says the GitHub operation was cancelled an
   assert.equal(after.lastAttempt?.outcome, 'cancelled');
   assert.equal(after.lastAttempt?.code, 'OPERATION_CANCELLED');
 });
+// R170 D4: a GitHub secondary rate limit (403 with a "rate limit" message and no rate headers) reads as RATE_LIMITED.
+async function refreshWith(connection: Connection, control: ReturnType<typeof githubFixture>['control'],
+  version: () => { boardId: string; expectedVersion: string }, reply: ReturnType<typeof jsonReply>) {
+  control.response = async ({ url }) => {
+    assert.equal(url.pathname, '/user/installations');
+    return reply;
+  };
+  const { operationId } = connection.refresh(session, { ...version(), scope });
+  return statusOf(connection, operationId);
+}
+startFixture('D4 a 403 whose JSON message names a secondary rate limit reads as RATE_LIMITED, not PERMISSION_REQUIRED', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  const result = await refreshWith(connection, control, version,
+    jsonReply({ message: 'You have exceeded a secondary rate limit. Please wait a few minutes before you try again.' }, 403));
+  assert.equal(result.code, 'RATE_LIMITED');
+  assert.equal(result.nextAllowedAt, undefined);
+});
+startFixture('D4 other 403 replies stay PERMISSION_REQUIRED (integration message, no JSON, no string message)', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  const cases = [
+    jsonReply({ message: 'Resource not accessible by integration' }, 403),
+    { status: 403, headers: {}, body: Buffer.from('<html><body>Forbidden: rate limit page</body></html>') },
+    jsonReply({ message: 42, documentation_url: 'rate limit' }, 403),
+  ];
+  for (const reply of cases) assert.equal((await refreshWith(connection, control, version, reply)).code, 'PERMISSION_REQUIRED');
+});
+startFixture('D4 the header rate limits are unchanged (429, 403 with retry-after, 403 with remaining 0)', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  const reset = String(Math.floor(control.clock / 1000) + 60);
+  const cases = [
+    [jsonReply({}, 429, { 'retry-after': '17' }), new Date(control.clock + 17000).toISOString()],
+    [jsonReply({ message: 'Forbidden' }, 403, { 'retry-after': '17' }), new Date(control.clock + 17000).toISOString()],
+    [jsonReply({ message: 'Forbidden' }, 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset }), new Date(Number(reset) * 1000).toISOString()],
+  ] as const;
+  for (const [reply, next] of cases) {
+    const result = await refreshWith(connection, control, version, reply);
+    assert.equal(result.code, 'RATE_LIMITED');
+    assert.equal(result.nextAllowedAt, next);
+  }
+});

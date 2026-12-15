@@ -521,6 +521,15 @@ function parseJson(reply: Reply): unknown {
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(reply.body)); }
   catch { return refuse('RESPONSE_INVALID'); }
 }
+// R170 D4: GitHub's secondary rate limit is a 403 whose JSON message names the rate limit, often without rate headers.
+// A body that is not JSON, or has no string message, is not an error here: it simply does not match.
+function rateLimitMessage(reply: Reply): boolean {
+  try {
+    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(reply.body));
+    const message = value && typeof value === 'object' ? (value as { message?: unknown }).message : undefined;
+    return typeof message === 'string' && /rate limit/i.test(message);
+  } catch { return false; }
+}
 function issueIdentity(row: RecordInput): PublicationIssue | null {
   if (Object.hasOwn(row, 'pull_request')) return null;
   return { id: providerId(row.id), number: integer(row.number) };
@@ -904,7 +913,7 @@ class GithubConnection {
     budget.bytes += reply.body.length;
     const retry = reply.headers['retry-after'];
     const reset = reply.headers['x-ratelimit-reset'];
-    if (reply.status === 429 || (reply.status === 403 && (retry !== undefined || reply.headers['x-ratelimit-remaining'] === '0'))) {
+    if (reply.status === 429 || (reply.status === 403 && (retry !== undefined || reply.headers['x-ratelimit-remaining'] === '0' || rateLimitMessage(reply)))) {
       let timestamp = typeof retry === 'string' && /^\d{1,9}$/.test(retry) ? this.#now() + Number(retry) * 1000 :
         typeof retry === 'string' ? Date.parse(retry) : NaN;
       if (!Number.isFinite(timestamp) && typeof reset === 'string' && /^\d{1,12}$/.test(reset)) timestamp = Number(reset) * 1000;
