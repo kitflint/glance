@@ -42,10 +42,10 @@ Developer-operated checks ran the foreground `npm start` workflow on a synthetic
 
 1. In the app directory, run `npm start`. With no folder given, Glance uses a private per-user board folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows; `$XDG_DATA_HOME/kitflint-glance/board`, or `~/.local/share/kitflint-glance/board`, on Linux) and makes it if it is missing; on Linux each new folder gets mode 0700 and must pass the folder rule below. To use your own board folder, pass its absolute path instead.
 
-   Windows:
+   Windows. Keep the board folder inside your own user folder:
 
    ~~~powershell
-   npm start -- --root "D:/Boards/MyProject"
+   npm start -- --root "$HOME/Boards/MyProject"
    ~~~
 
    Linux. Create the board folder first and keep it private:
@@ -82,7 +82,8 @@ Reload the original tab to reuse its local session. If that tab or the initial e
   - network filesystems;
   - synchronized folders;
   - Windows drives seen from WSL, such as `/mnt/c`;
-  - removable drives formatted FAT, exFAT or NTFS.
+  - removable drives formatted FAT, exFAT or NTFS;
+  - folders set to ignore upper and lower case in names (ext4 with casefold).
 
 **GitHub sign-in needs a desktop keyring.**
 - **Where the sign-in is kept:** only in a Secret Service keyring that your session can reach, such as GNOME Keyring or KWallet. Only GNOME Keyring has been tested. Live GitHub sign-in was tested on 8 December 2026 on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring; no real Ubuntu desktop login was tested.
