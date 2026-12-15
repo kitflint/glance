@@ -7,7 +7,7 @@ A compatible local MCP client can start a stdio connection against a saved board
 The quickest way is the connection helper. It prints the exact Claude Code command and the Claude Desktop JSON for your board, with the real paths of your Node executable, Glance and the board filled in. It writes nothing, so you stay in charge of your assistant's settings:
 
 ~~~powershell
-& "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-setup.ts" --root "D:/Boards/MyProject"
+& "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-setup.ts" --root "$HOME/Boards/MyProject"
 ~~~
 
 On Linux: `/usr/local/bin/node "$HOME/apps/kitflint-glance/src/mcp-setup.ts" --root "$HOME/boards/my-project"`. Add `--allow-writes` at the end only if you want the printed lines to grant write access (see below). Run it with the Node you will connect with, because that executable's path goes into the lines. The shapes below are the same lines written by hand.
@@ -20,10 +20,12 @@ After the dependencies are available, use Node **24.22.1** directly. Put your ow
   "args": [
     "D:/Apps/kitflint-glance/src/mcp-main.ts",
     "--root",
-    "D:/Boards/MyProject"
+    "C:/Users/YourName/Boards/MyProject"
   ]
 }
 ~~~
+
+Put your own Windows user name in place of YourName.
 
 On Linux, use the same shape with your own absolute paths:
 
@@ -38,7 +40,7 @@ On Linux, use the same shape with your own absolute paths:
 }
 ~~~
 
-From the app directory a developer can also start it with `npm run mcp -- --root "D:/Boards/MyProject"`. The direct executable form keeps npm's script banner out of a client connection. The server uses `stdout` for MCP protocol messages and has no network listener. The default connection uses the restricted reader and performs no repair or file changes.
+From the app directory a developer can also start it with `npm run mcp -- --root "$HOME/Boards/MyProject"`. The direct executable form keeps npm's script banner out of a client connection. The server uses `stdout` for MCP protocol messages and has no network listener. The default connection uses the restricted reader and performs no repair or file changes.
 
 ## Tested clients
 
@@ -47,7 +49,7 @@ These clients completed a read and a guarded title update on Windows x64 with a 
 | Client | Tested version | Where to add the server |
 | --- | --- | --- |
 | Claude Desktop | 5.11492.5.0 (x64) | **Settings** → **Developer** → **Edit Config**, add the server under `mcpServers`, then restart Claude Desktop. Approve each tool call when asked. |
-| Claude Code | 2.1.325 on Windows; untested on Linux | Run `claude mcp add glance -- "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "D:/Boards/MyProject"`, or pass a JSON file with `--mcp-config`. On Linux the same command takes Linux paths, for example `claude mcp add glance -- /usr/local/bin/node "$HOME/apps/kitflint-glance/src/mcp-main.ts" --root "$HOME/boards/my-project"`. Allow the Glance tools when prompted, or list them with `--allowedTools`. |
+| Claude Code | 2.1.325 on Windows; untested on Linux | Run `claude mcp add glance -- "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "$HOME/Boards/MyProject"`, or pass a JSON file with `--mcp-config`. On Linux the same command takes Linux paths, for example `claude mcp add glance -- /usr/local/bin/node "$HOME/apps/kitflint-glance/src/mcp-main.ts" --root "$HOME/boards/my-project"`. Allow the Glance tools when prompted, or list them with `--allowedTools`. |
 
 Ask the assistant to call `glance_list_tasks` before reading or editing a task, so that it can find the task ID. Other MCP clients that support local stdio servers are untested.
 
@@ -72,10 +74,10 @@ GitHub reads use only saved data in either MCP mode. The tools do not sign in, s
 Only add the exact final argument `--allow-writes` when you intend to grant local write access. A direct PowerShell example is:
 
 ~~~powershell
-& "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "D:/Boards/MyProject" --allow-writes
+& "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "$HOME/Boards/MyProject" --allow-writes
 ~~~
 
-The equivalent developer command is `npm run mcp -- --root "D:/Boards/MyProject" --allow-writes`. Write mode opens the existing board in writable mode for both reads and updates. Even a read in that mode can apply SQLite rollback-journal recovery or writable configuration.
+The equivalent developer command is `npm run mcp -- --root "$HOME/Boards/MyProject" --allow-writes`. Write mode opens the existing board in writable mode for both reads and updates. Even a read in that mode can apply SQLite rollback-journal recovery or writable configuration.
 
 An open Glance tab shows an assistant's saved change within a few seconds while the tab is visible. If you are editing in Glance at that moment, your draft is kept, and saving shows both versions to compare first.
 

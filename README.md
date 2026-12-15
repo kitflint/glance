@@ -42,7 +42,7 @@ Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Gl
 To keep a board somewhere else, pass `--root`. On Windows, use a local NTFS volume:
 
 ~~~powershell
-npm start -- --root "D:/Boards/MyProject"
+npm start -- --root "$HOME/Boards/MyProject"
 ~~~
 
 On Linux, use a private folder in your home folder:
@@ -65,7 +65,7 @@ Glance includes a local MCP server over stdio, with no network listener. It is r
 Claude Code (tested 2.1.325 on Windows):
 
 ~~~powershell
-claude mcp add glance -- "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "D:/Boards/MyProject"
+claude mcp add glance -- "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-main.ts" --root "$HOME/Boards/MyProject"
 ~~~
 
 On Linux the command has the same shape. Claude Code with Glance has not been tested on Linux yet:
@@ -81,11 +81,13 @@ Claude Desktop (tested 5.11492.5.0 on Windows): **Settings** â†’ **Developer** â
   "mcpServers": {
     "glance": {
       "command": "C:/Tools/node/node.exe",
-      "args": ["D:/Apps/kitflint-glance/src/mcp-main.ts", "--root", "D:/Boards/MyProject"]
+      "args": ["D:/Apps/kitflint-glance/src/mcp-main.ts", "--root", "C:/Users/YourName/Boards/MyProject"]
     }
   }
 }
 ~~~
+
+Put your own Windows user name in place of YourName.
 
 Other clients that launch a local stdio server, such as Cursor, are untested. Ask the assistant to call `glance_list_tasks` first. The update tool cannot record human acceptance, publish to GitHub, delete a board or run commands. See [Local MCP tools](docs/MCP.md) and the [instructions for AI agents](https://kitflint.com/glance/AGENTS.md).
 
