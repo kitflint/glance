@@ -44,6 +44,9 @@ const previewLifetime = 10 * minutes;
 // R170 D2: an access token is renewed once it has this much time left or less, so a PC clock a little behind
 // GitHub's does not send a token GitHub already counts as run out.
 const accessRenewalMargin = 60_000;
+// R170 D1: a change is sent to GitHub only with at least this much of the allowed time left, so it does not run
+// into the time limit with its outcome unknown.
+const mutationTimeLeft = 1000;
 const maxRecord = 2400;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const versionPattern = new RegExp(uuidPattern.source.slice(0, -1) + ':[1-9][0-9]{0,9}$');
@@ -1654,6 +1657,7 @@ class GithubConnection {
       if (wait) await this.#wait(wait, work.controller.signal);
       if (lastStart !== undefined && this.#now() - lastStart < 1000) refuse('OPERATION_LIMIT');
       if (!this.#publicationAuthority(work) || this.#now() >= budget.until) refuse('OPERATION_CANCELLED');
+      if (Math.min(budget.until, work.authUntil) - this.#now() < mutationTimeLeft) refuse('OPERATION_LIMIT');
       const marked = this.#publicationCommit(work.board, { type: 'mark-attempted', intentId: intent.id, at: this.#time() });
       if (!marked.committed) refuse('OPERATION_CANCELLED');
       work.board = marked;

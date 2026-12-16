@@ -535,3 +535,59 @@ testConnection('D3 cancelling a publish says the GitHub operation was cancelled,
   assert.equal(result.message, 'The GitHub operation was cancelled.');
   assert(!JSON.stringify(result).includes('sign-in'));
 });
+
+// R170 D1: a change is not sent with under one second left. The clock moves forward once, at the vault read that starts
+// the publish (after its one-minute budget is set), so the item reaches the attempt with the given time left.
+type FixtureControl = ReturnType<typeof githubFixture>['control'];
+async function sendWithTimeLeft(connection: Connection, board: Board, control: FixtureControl, left: number) {
+  const reviewed = await preview(connection, board, [add(board)]);
+  control.beforeRead = async () => { control.beforeRead = undefined; control.clock += 60_000 - left; };
+  const writes = mutations(control).length;
+  const result = await send(connection, board, reviewed.operationId);
+  const records = snapshot(board).snapshot;
+  assert(records.schemaVersion === 4);
+  return { result, sent: mutations(control).length - writes, record: records.publication.records.at(-1)! };
+}
+testConnection('D1 a change with 999 ms left is not sent and not marked as attempted (OPERATION_LIMIT)', async ({ board, control, connection }) => {
+  const { result, sent, record } = await sendWithTimeLeft(connection, board, control, 999);
+  assert(result.publication?.kind === 'publishing');
+  assert.equal(result.publication.results[0].outcome.kind, 'not-sent');
+  assert.equal(result.publication.results[0].outcome.code, 'OPERATION_LIMIT');
+  assert.equal(sent, 0);
+  assert.equal(record.attemptedAt ?? null, null);
+});
+testConnection('D1 a change with exactly 1000 ms left is sent as today', async ({ board, control, connection }) => {
+  const { result, sent, record } = await sendWithTimeLeft(connection, board, control, 1000);
+  assert(result.publication?.kind === 'publishing');
+  assert.equal(result.publication.results[0].outcome.kind, 'confirmed');
+  assert.equal(sent, 1);
+  assert(record.attemptedAt);
+});
+testConnection('D1 authority lost just before the attempt (cancelled during the item\'s repository check) stays OPERATION_CANCELLED', async ({ board, control, connection }) => {
+  const reviewed = await preview(connection, board, [add(board)]);
+  let operationId = '', checks = 0;
+  control.response = async ({ url, method }) => {
+    if (method === 'GET' && url.pathname === '/repositories/1234' && ++checks === 2) connection.cancel(session, { operationId });
+    switch (url.pathname) {
+      case '/user/installations': return jsonReply({ installations: control.installations });
+      case '/user/installations/55/repositories': return jsonReply({ repositories: control.repositories });
+      case '/repositories/1234': return jsonReply(control.repository);
+    }
+    throw new Error('Unexpected request ' + method + ' ' + url.pathname);
+  };
+  const writes = mutations(control).length;
+  ({ operationId } = connection.publishConfirm(session, { operationId: reviewed.operationId, expectedVersion: snapshot(board).version,
+    confirmed: true, existingIssuesChecked: true }));
+  const result = await waitStatus(connection, operationId);
+  control.response = undefined;
+  assert.equal(checks, 2);
+  assert.equal(result.state, 'cancelled');
+  assert(result.publication?.kind === 'publishing');
+  assert.equal(result.publication.results[0].outcome.kind, 'not-sent');
+  // The item's refusal is OPERATION_CANCELLED, recorded as the outcome code CANCELLED (the operation's own code stays null today).
+  assert.equal(result.publication.results[0].outcome.code, 'CANCELLED');
+  assert.equal(mutations(control).length, writes);
+  const local = snapshot(board).snapshot;
+  assert(local.schemaVersion === 4);
+  assert.equal(local.publication.records.at(-1)?.attemptedAt ?? null, null);
+});
