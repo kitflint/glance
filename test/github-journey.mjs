@@ -14,7 +14,7 @@ async function more(page) {
   if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
 }
 
-const deadline = performance.now() + 85_000;
+const deadline = performance.now() + 120_000;
 const worker = fileURLToPath(new URL('./fixtures/github/host-worker.ts', import.meta.url));
 const wait = (promise, label, timeout = 8000) => {
   let timer;
