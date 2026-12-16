@@ -1171,8 +1171,9 @@ class GithubConnection {
       const entry: Credential = { ...pair, ...target, version: 1, clientId: config.clientId, authenticatedUserId: work.userId!,
         connectionEpoch, state: 'pending-selection' };
       const previous = await vault.read();
-      if (previous) credential(previous, target, config.clientId);
+      const previousEpoch = previous ? credential(previous, target, config.clientId).connectionEpoch : null;
       this.#guard(work);
+      const priorState = this.#credentialState;
       this.#credentialState = 'reconnect-required';
       try {
         work.selectionWriteEpoch = connectionEpoch;
@@ -1185,6 +1186,16 @@ class GithubConnection {
         await vault.write(encodeCredential({ ...entry, state: 'active' }));
         this.#guard(work);
       } catch (error) {
+        // R170 D6: a reconnect that fails or is cancelled before the board accepts it puts the earlier sign-in back, once and
+        // byte for byte, while the saved board still points at it. The task still holds the store's owner here.
+        if (previous && previousEpoch && !keyringTimedOut(error) && this.#stillChosen(work, previousEpoch)) {
+          try { await vault.write(previous); }
+          catch (restore) {
+            if (keyringTimedOut(restore)) throw restore;
+            refuse('CREDENTIAL_ROTATION_UNCERTAIN');
+          }
+          this.#credentialState = priorState;
+        }
         if (error instanceof BoardRefusal || work.controller.signal.aborted || keyringTimedOut(error)) throw error;
         refuse('CREDENTIAL_ROTATION_UNCERTAIN');
       }
@@ -1195,6 +1206,12 @@ class GithubConnection {
       work.expires = this.#now() + previewLifetime;
     });
     return { operationId: work.id, state: work.state };
+  }
+  #stillChosen(work: Work, previousEpoch: string): boolean {
+    let current: Initialized;
+    try { current = saved(this.#board); } catch { return false; }
+    return sameTarget(current, work.board) && hasGithub(current.snapshot) && current.snapshot.github.selection === 'selected' &&
+      epoch(current) === previousEpoch;
   }
   async #active(ctx: Context, config: GithubAppConfig): Promise<Credential> {
     const work = ctx.operation, target = this.#target(work.board);

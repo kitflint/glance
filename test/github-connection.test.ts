@@ -659,3 +659,171 @@ startFixture('D2 f: a 401 with an hour left stays CONNECTION_REQUIRED and starts
   assert(sent.length > 0);
   assert(sent.every(({ path }) => path !== renewal));
 });
+// R170 D6: a reconnect (a second sign-in that chooses the same repository while the board is connected and the stored
+// sign-in works) that fails or is cancelled before the board accepts it puts the earlier sign-in back, byte for byte.
+async function reconnect(connection: Connection, control: FixtureControl, version: () => { boardId: string; expectedVersion: string }) {
+  await activate(connection, version);
+  const key = [...control.storage.keys()][0];
+  const before = Buffer.from(control.storage.get(key)!);
+  const previousEpoch: string = JSON.parse(before.toString()).connectionEpoch;
+  const operationId = await choose(connection, version);
+  return { key, before, previousEpoch, operationId };
+}
+const boardEpoch = (board: ReturnType<typeof openBoard>): string => JSON.parse(JSON.stringify(ready(board).snapshot)).github.connectionEpoch;
+const storedEntry = (control: FixtureControl, key: string) => JSON.parse(control.storage.get(key)!.toString());
+const signInPaths = ['/login/device/code', '/login/oauth/access_token'];
+async function keptAndWorks(connection: Connection, control: FixtureControl, version: () => { boardId: string; expectedVersion: string },
+  key: string, before: Buffer) {
+  assert.equal(control.storage.size, 1);
+  assert.equal(control.storage.get(key)!.toString(), before.toString());
+  assert(control.storage.get(key)!.equals(before));
+  const calls = control.calls.length;
+  const { operationId } = connection.refresh(session, { ...version(), scope });
+  const result = await statusOf(connection, operationId);
+  const sent = control.calls.slice(calls);
+  assert.equal(result.code, null);
+  assert.equal(result.state, 'succeeded');
+  assert(sent.length > 0);
+  assert(sent.every(({ path }) => !signInPaths.includes(path)));
+}
+function holdPendingWrite(control: FixtureControl) {
+  const began = deferred(), write = deferred();
+  control.beforeWrite = async (bytes) => {
+    if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
+    control.beforeWrite = undefined;
+    began.release();
+    await write.promise;
+  };
+  return { write, began: () => Promise.race([began.promise, delay(2500).then(() => { throw new Error('Pending write did not start'); })]) };
+}
+startFixture('D6 reachability: with the board connected and a working sign-in, a second sign-in selects the same repository', async ({ connection, control, board, version }) => {
+  const { key, previousEpoch, operationId } = await reconnect(connection, control, version);
+  assert.equal(JSON.parse(JSON.stringify(ready(board).snapshot)).github.selection, 'selected');
+  assert.equal(boardEpoch(board), previousEpoch);
+  assert.equal(storedEntry(control, key).state, 'active');
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  assert.equal((await statusOf(connection, operationId)).state, 'succeeded');
+  assert.notEqual(boardEpoch(board), previousEpoch);
+  assert.equal(storedEntry(control, key).connectionEpoch, boardEpoch(board));
+  assert.equal(storedEntry(control, key).state, 'active');
+});
+startFixture('D6 a: the board step refuses during a reconnect; the earlier sign-in is put back and a refresh needs no new sign-in', async ({ connection, control, board, version }) => {
+  const { key, before, operationId } = await reconnect(connection, control, version);
+  control.beforeWrite = async (bytes) => {
+    if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
+    control.beforeWrite = undefined;
+    assert(!('error' in board.change({ ...version(), operation: { type: 'project.edit', fields: { goal: 'Outside change during a reconnect' } } })));
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'REVISION_CONFLICT');
+  assert.equal(result.message, 'The board version changed.');
+  assert.equal(control.opens, control.closes);
+  await keptAndWorks(connection, control, version, key, before);
+});
+startFixture('D6 b: a reconnect cancelled during its first write puts the earlier sign-in back and a refresh works', async ({ connection, control, version }) => {
+  const { key, before, operationId } = await reconnect(connection, control, version);
+  const held = holdPendingWrite(control);
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  try {
+    await held.began();
+    connection.cancel(session, { operationId });
+  } finally { held.write.release(); }
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'AUTH_CANCELLED');
+  assert.equal(result.message, 'GitHub sign-in was cancelled.');
+  assert.equal(control.opens, control.closes);
+  await keptAndWorks(connection, control, version, key, before);
+});
+startFixture('D6 c: a rejected first write of a reconnect stays CREDENTIAL_ROTATION_UNCERTAIN and keeps the earlier sign-in', async ({ connection, control, version }) => {
+  const { key, before, operationId } = await reconnect(connection, control, version);
+  control.beforeWrite = async (bytes) => {
+    if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
+    control.beforeWrite = undefined;
+    throw new Error('Synthetic private write fault');
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'CREDENTIAL_ROTATION_UNCERTAIN');
+  assert(!JSON.stringify(result).includes('Synthetic private write fault'));
+  await keptAndWorks(connection, control, version, key, before);
+});
+startFixture('D6 d: a rejected second write of a reconnect puts nothing back; the new pending sign-in stays', async ({ connection, control, board, version }) => {
+  const { key, previousEpoch, operationId } = await reconnect(connection, control, version);
+  const writes = control.writes;
+  control.beforeWrite = async (bytes) => {
+    const entry = JSON.parse(bytes.toString());
+    if (entry.state !== 'active' || entry.connectionEpoch === previousEpoch) return;
+    control.beforeWrite = undefined;
+    throw new Error('Synthetic private write fault');
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'CREDENTIAL_ROTATION_UNCERTAIN');
+  assert(!JSON.stringify(result).includes('Synthetic private write fault'));
+  const stored = storedEntry(control, key);
+  assert.equal(stored.state, 'pending-selection');
+  assert.notEqual(stored.connectionEpoch, previousEpoch);
+  assert.equal(stored.connectionEpoch, boardEpoch(board));
+  assert.equal(control.writes - writes, 1);
+  assert.equal(control.opens, control.closes);
+});
+startFixture('D6 e: a local disconnect during the first write of a reconnect cleans up as today and nothing is put back', async ({ connection, control, version }) => {
+  const { operationId } = await reconnect(connection, control, version);
+  const writes = control.writes, deletes = control.deletes;
+  const held = holdPendingWrite(control);
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  try {
+    await held.began();
+    const stopped = connection.disconnect(session, version());
+    assert.equal(stopped.localDisconnected, true);
+    assert.equal(connection.status(session, { operationId: stopped.operationId }).cleanup, 'unknown');
+    held.write.release();
+    const final = await statusOf(connection, stopped.operationId);
+    assert.equal(final.cleanup, 'complete');
+    await delay(20);
+    assert.equal(control.writes - writes, 1);
+    assert.equal(control.deletes - deletes, 1);
+    assert.equal(control.storage.size, 0);
+    assert.equal(control.opens, control.closes);
+  } finally { held.write.release(); }
+});
+startFixture('D6 f: a write-back that itself is rejected ends as CREDENTIAL_ROTATION_UNCERTAIN with no private text', async ({ connection, control, board, version }) => {
+  const { previousEpoch, operationId } = await reconnect(connection, control, version);
+  control.beforeWrite = async (bytes) => {
+    const entry = JSON.parse(bytes.toString());
+    if (entry.state === 'pending-selection') {
+      assert(!('error' in board.change({ ...version(), operation: { type: 'project.edit', fields: { goal: 'Outside change during a reconnect' } } })));
+      return;
+    }
+    if (entry.connectionEpoch === previousEpoch) throw new Error('Synthetic private write-back fault');
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  const result = await statusOf(connection, operationId);
+  control.beforeWrite = undefined;
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'CREDENTIAL_ROTATION_UNCERTAIN');
+  assert(!JSON.stringify(result).includes('Synthetic private write-back fault'));
+  assert.equal(control.opens, control.closes);
+});
+startFixture('D6 g: a first connection whose board step refuses ends exactly as today (no earlier sign-in to put back)', async ({ connection, control, board, version }) => {
+  const operationId = await choose(connection, version);
+  control.beforeWrite = async (bytes) => {
+    if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
+    control.beforeWrite = undefined;
+    assert(!('error' in board.change({ ...version(), operation: { type: 'project.edit', fields: { goal: 'Outside change during a first connection' } } })));
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'REVISION_CONFLICT');
+  assert.equal(control.writes, 1);
+  assert.equal(control.deletes, 0);
+  assert.equal(control.storage.size, 1);
+  assert.equal(JSON.parse([...control.storage.values()][0].toString()).state, 'pending-selection');
+  assert.equal(control.opens, control.closes);
+});
