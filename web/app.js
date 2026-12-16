@@ -1842,15 +1842,36 @@ function githubCheckbox(label, value, onChange, focusKey) {
   return node('label', 'check-row', input, ' ' + label);
 }
 
+function githubControlState(element) {
+  if (element instanceof HTMLDetailsElement) return { open: element.open };
+  if (element instanceof HTMLInputElement && element.type === 'checkbox') return { checked: element.checked };
+  if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) return { value: element.value };
+  return null;
+}
+
+// R170 C8 follow-up: the value each keyed control was drawn with by renderGithub, before any carried value was put in.
+const githubDrawnState = new WeakMap();
+
+function rememberGithubDrawn(target) {
+  for (const element of target.querySelectorAll('[data-focus-key]')) {
+    const state = githubControlState(element);
+    if (state) githubDrawnState.set(element, state);
+  }
+}
+
 // R170 C8: what the person typed, chose, ticked or opened in the panel, by focus key (keys name what a control is
-// for, never its position), and the caret of the focused control.
+// for, never its position), and the caret of the focused control. Follow-up: a control is carried only if its value
+// differs from the value it was drawn with (the person changed it); the open state of a section is always carried.
+// The tick "Clear the selected kinds from this board." is never carried: it is a yes for the counts shown at that time.
 function githubFormState(target) {
   const values = new Map();
   for (const element of target.querySelectorAll('[data-focus-key]')) {
     const key = element.dataset.focusKey;
-    if (element instanceof HTMLDetailsElement) values.set(key, { open: element.open });
-    else if (element instanceof HTMLInputElement && element.type === 'checkbox') values.set(key, { checked: element.checked });
-    else if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) values.set(key, { value: element.value });
+    const state = githubControlState(element);
+    if (!state || key === 'github-cache-confirm') continue;
+    const drawn = githubDrawnState.get(element);
+    if (!Object.hasOwn(state, 'open') && drawn && drawn.checked === state.checked && drawn.value === state.value) continue;
+    values.set(key, state);
   }
   const active = document.activeElement;
   let caret = null;
@@ -2413,6 +2434,7 @@ function renderGithub() {
     if (githubRetire) content.push(publicationArchivePreview(origin, githubRetire));
   }
   target.replaceChildren(...content.filter(Boolean));
+  rememberGithubDrawn(target);
   if (carried) restoreGithubForms(target, carried);
   id('close-github').textContent = operation?.publication?.kind === 'publishing' && !githubFinished.has(operation.state)
     ? 'Close GitHub (sent requests may complete)' : 'Close GitHub';

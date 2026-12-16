@@ -133,7 +133,7 @@ async function outsideWrite(page, path, body) {
     const payload = { boardId: board.snapshot.boardId, expectedVersion: board.version };
     const sent = path === '/api/change'
       ? { ...payload, operation: { type: 'task.edit', id: task.id, fields: { title: body.next } } }
-      : { ...payload, taskId: task.id };
+      : { ...payload, taskId: task.id, ...body.fields };
     const reply = await fetch(path, { method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' },
       body: JSON.stringify(sent) });
     if (!reply.ok) throw new Error('Outside write failed: ' + path + ' ' + reply.status);
@@ -150,6 +150,24 @@ const boardVersion = (page) => page.evaluate(async () => {
 const panelLabel = (page, text) => page.waitForFunction((text) => [...document.querySelectorAll('#github-content label')]
   .some((label) => label.textContent.trim() === text), text, { timeout: 10000 });
 const focusKey = (page) => page.evaluate(() => document.activeElement?.dataset.focusKey ?? null);
+// R170 C8 follow-up: an outside change that is not a task title (the project goal), and a wait for the automatic reload
+// whose GitHub state passes the test, until the panel has drawn it (the reload message is cleared just before the draw).
+async function outsideGoal(page, goal) {
+  await page.evaluate(async (goal) => {
+    const authorization = 'Bearer ' + sessionStorage.getItem('kitflint.glance.session');
+    const board = await fetch('/api/board', { headers: { Authorization: authorization } }).then((response) => response.json());
+    const reply = await fetch('/api/change', { method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boardId: board.snapshot.boardId, expectedVersion: board.version,
+        operation: { type: 'project.edit', fields: { goal } } }) });
+    if (!reply.ok) throw new Error('Outside goal edit failed: ' + reply.status);
+  }, goal);
+}
+const overviewWith = (page, test) => page.waitForResponse(async (response) =>
+  pathOf(response.request()) === '/api/github/overview' && response.ok() && test(await response.json()), { timeout: 10000 });
+async function drawn(page, reload) {
+  await reload;
+  await page.waitForFunction(() => document.querySelector('#github-message').textContent === '');
+}
 
 async function outsideChangeKeepsForms(page) {
   const panel = page.locator('#github-panel');
@@ -209,6 +227,15 @@ async function outsideChangeKeepsForms(page) {
   assert.equal(await category.inputValue(), 'issues');
   assert.equal(await panel.getByText('Review GitHub changes', { exact: true }).locator('..').evaluate((details) => details.open), false);
 
+  // Stage 7 (C8 follow-up): an untouched control shows the new saved value after an outside change. The outside session
+  // sets the linked issue's local state through /api/github/issue-state (the write behind "Save issue state").
+  const issueState = panel.locator('select[data-focus-key^="github-issue-state-choice-"]');
+  assert.equal(await issueState.inputValue(), 'open');
+  const closedShown = overviewWith(page, (view) => view.issues.some((mapping) => mapping.local.state === 'closed'));
+  await outsideWrite(page, '/api/github/issue-state', { title: 'Outside title 2', fields: { state: 'closed' } });
+  await drawn(page, closedShown);
+  assert.equal(await issueState.inputValue(), 'closed');
+
   // Stage 4: the outside change removes what a tick belonged to (the issue is unlinked): that tick is dropped, the
   // other values stay and the page logs no error.
   const errors = [];
@@ -224,6 +251,34 @@ async function outsideChangeKeepsForms(page) {
   assert.equal(await category.inputValue(), 'issues');
   assert.equal(await firstPage.inputValue(), '5');
   assert.deepEqual(errors, []);
+
+  // Stage 8 (C8 follow-up): a value the person changed survives two outside changes in a row (two automatic reloads).
+  await firstPage.fill('9');
+  for (const goal of ['Outside goal 1', 'Outside goal 2']) {
+    const before = await boardVersion(page);
+    const reloaded = overviewWith(page, (view) => view.version !== before);
+    await outsideGoal(page, goal);
+    await drawn(page, reloaded);
+    assert.equal(await firstPage.inputValue(), '9');
+  }
+
+  // Stage 9 (C8 follow-up): the tick "Clear the selected kinds from this board." is never carried over an outside change;
+  // the Clear button is disabled until the person ticks again. The kind tick beside it is carried.
+  const cacheSummary = panel.getByText('Manage cached observations', { exact: true });
+  if (!await cacheSummary.locator('..').evaluate((details) => details.open)) await cacheSummary.click();
+  const kind = panel.getByLabel(/Releases \(/);
+  const clearTick = panel.getByLabel('Clear the selected kinds from this board.', { exact: true });
+  const clearButton = panel.getByRole('button', { name: 'Clear selected observations' });
+  await kind.check();
+  await clearTick.check();
+  assert(await clearButton.isEnabled());
+  const beforeClear = await boardVersion(page);
+  const reloadedClear = overviewWith(page, (view) => view.version !== beforeClear);
+  await outsideGoal(page, 'Outside goal 3');
+  await drawn(page, reloadedClear);
+  assert(await kind.isChecked());
+  assert.equal(await clearTick.isChecked(), false);
+  assert(await clearButton.isDisabled());
   // Stage 5 (an open publish preview is still invalidated by an outside change) needs the publication fixture: the
   // configured one lacks the read permission a preview needs. It is the unchanged stage "Board acceptance invalidates an
   // already-reviewed preview" in github-publication-journey.mjs, whose board edit takes the same automatic reload path.
