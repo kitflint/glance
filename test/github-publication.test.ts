@@ -582,12 +582,35 @@ testConnection('D1 authority lost just before the attempt (cancelled during the 
   control.response = undefined;
   assert.equal(checks, 2);
   assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'OPERATION_CANCELLED');
+  assert.equal(result.message, 'The GitHub operation was cancelled.');
+  assert(!JSON.stringify(result).includes('sign-in'));
   assert(result.publication?.kind === 'publishing');
   assert.equal(result.publication.results[0].outcome.kind, 'not-sent');
-  // The item's refusal is OPERATION_CANCELLED, recorded as the outcome code CANCELLED (the operation's own code stays null today).
+  // The item's refusal is OPERATION_CANCELLED, recorded as the outcome code CANCELLED; the operation itself carries OPERATION_CANCELLED.
   assert.equal(result.publication.results[0].outcome.code, 'CANCELLED');
   assert.equal(mutations(control).length, writes);
   const local = snapshot(board).snapshot;
   assert(local.schemaVersion === 4);
   assert.equal(local.publication.records.at(-1)?.attemptedAt ?? null, null);
+});
+testConnection('D3 cancelling a publish while a change is being sent ends with OPERATION_CANCELLED and the cancel message', async ({ board, control, connection }) => {
+  const reviewed = await preview(connection, board, [add(board)]);
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  control.publicationReply = hangUntilAborted(entered);
+  const dispatch = connection.publishConfirm(session, { expectedVersion: snapshot(board).version, operationId: reviewed.operationId,
+    confirmed: true, existingIssuesChecked: true });
+  await Promise.race([started, delay(4000).then(() => { throw new Error('Publish change was not sent'); })]);
+  connection.cancel(session, { operationId: dispatch.operationId });
+  const result = await waitStatus(connection, dispatch.operationId);
+  control.publicationReply = undefined;
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'OPERATION_CANCELLED');
+  assert.equal(result.message, 'The GitHub operation was cancelled.');
+  assert(!JSON.stringify(result).includes('sign-in'));
+  assert(result.publication?.kind === 'publishing');
+  assert.equal(result.publication.results.length, 1);
+  assert.equal(result.publication.results[0].outcome.kind, 'unknown');
+  assert.equal(result.publication.results[0].outcome.code, 'CANCELLED');
 });

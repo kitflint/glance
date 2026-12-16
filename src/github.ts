@@ -1603,8 +1603,12 @@ class GithubConnection {
           lastStart = this.#now();
         }, lastStart);
       }
-      if (work.controller.signal.aborted) work.state = 'cancelled';
-      else if (publication.results.some((item) => !item.recorded || item.outcome.kind !== 'confirmed' || item.attached === false)) {
+      if (work.controller.signal.aborted) {
+        // c44 T2: a cancel inside an item carries the cancel code too; the message follows from the code.
+        const reason = work.controller.signal.reason;
+        work.code = reason instanceof GithubError ? reason.code : 'OPERATION_CANCELLED';
+        work.state = 'cancelled';
+      } else if (publication.results.some((item) => !item.recorded || item.outcome.kind !== 'confirmed' || item.attached === false)) {
         work.state = 'failed';
       } else work.state = 'succeeded';
     });
