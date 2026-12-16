@@ -41,6 +41,9 @@ const deviceUrl = auth + '/login/device';
 const revokeUrl = auth + '/settings/installations';
 const minutes = 60_000;
 const previewLifetime = 10 * minutes;
+// R170 D2: an access token is renewed once it has this much time left or less, so a PC clock a little behind
+// GitHub's does not send a token GitHub already counts as run out.
+const accessRenewalMargin = 60_000;
 const maxRecord = 2400;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const versionPattern = new RegExp(uuidPattern.source.slice(0, -1) + ':[1-9][0-9]{0,9}$');
@@ -1200,7 +1203,10 @@ class GithubConnection {
     if (!bytes) refuse('CONNECTION_REQUIRED');
     let entry = credential(bytes, target, config.clientId);
     if (entry.state !== 'active' || entry.connectionEpoch !== epoch(work.board)) refuse('CONNECTION_REQUIRED');
-    if (Date.parse(entry.accessExpiresAt) <= this.#now()) {
+    // R170 D2: with the renewal token run out, an access token that has not yet run out is used as it is.
+    const accessExpiresAt = Date.parse(entry.accessExpiresAt);
+    if (accessExpiresAt - this.#now() <= accessRenewalMargin &&
+        (accessExpiresAt <= this.#now() || Date.parse(entry.refreshExpiresAt) > this.#now())) {
       if (Date.parse(entry.refreshExpiresAt) <= this.#now()) refuse('AUTH_EXPIRED');
       this.#credentialState = 'reconnect-required';
       try {

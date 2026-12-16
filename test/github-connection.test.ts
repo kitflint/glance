@@ -583,3 +583,79 @@ startFixture('D5 other statuses on a linked read keep their result (403, 500, 30
     assert.equal(result.code, code);
   }
 });
+
+// R170 D2: the access token is renewed when it has 60 seconds or less left. The stored credential is changed after
+// activation; `sent` is every request of the next refresh, `stored` the credential after it.
+type FixtureControl = ReturnType<typeof githubFixture>['control'];
+async function refreshWithCredential(connection: Connection, control: FixtureControl,
+  version: () => { boardId: string; expectedVersion: string }, change: (now: number) => Record<string, string>) {
+  const key = [...control.storage.keys()][0];
+  const active = JSON.parse(control.storage.get(key)!.toString());
+  control.storage.set(key, Buffer.from(JSON.stringify({ ...active, ...change(control.clock) })));
+  const calls = control.calls.length;
+  const { operationId } = connection.refresh(session, { ...version(), scope });
+  const result = await statusOf(connection, operationId);
+  return { result, sent: control.calls.slice(calls), stored: JSON.parse(control.storage.get(key)!.toString()) };
+}
+const at = (time: number) => new Date(time).toISOString();
+const renewal = '/login/oauth/access_token';
+const current = 'Bearer ' + responses.pair.access_token;
+async function renewedFirst(connection: Connection, control: FixtureControl,
+  version: () => { boardId: string; expectedVersion: string }, left: number) {
+  await activate(connection, version);
+  const { result, sent, stored } = await refreshWithCredential(connection, control, version,
+    (now) => ({ accessToken: 'old_fixture_access', accessExpiresAt: at(now + left) }));
+  assert.equal(result.state, 'succeeded');
+  assert.equal(sent[0].path, renewal);
+  assert.equal(new URLSearchParams(sent[0].body).get('grant_type'), 'refresh_token');
+  assert(sent.length > 1);
+  assert(sent.slice(1).every(({ path, authorization }) => path !== renewal && authorization === current));
+  assert.equal(stored.accessToken, responses.pair.access_token);
+  assert.equal(stored.state, 'active');
+}
+startFixture('D2 a: an access token with 30 seconds left is renewed first, then the calls carry the new token', async ({ connection, control, version }) => {
+  await renewedFirst(connection, control, version, 30_000);
+});
+startFixture('D2 b: an access token with exactly 60 seconds left is renewed (the edge is inside)', async ({ connection, control, version }) => {
+  await renewedFirst(connection, control, version, 60_000);
+});
+startFixture('D2 b: an access token with 61 seconds left is used as it is, no renewal request', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  let expires = '';
+  const { result, sent, stored } = await refreshWithCredential(connection, control, version,
+    (now) => ({ accessExpiresAt: expires = at(now + 61_000) }));
+  assert.equal(result.state, 'succeeded');
+  assert(sent.length > 0);
+  assert(sent.every(({ path, authorization }) => path !== renewal && authorization === current));
+  assert.equal(stored.accessExpiresAt, expires);
+});
+startFixture('D2 d: a run-out renewal token does not block an access token with 30 seconds left', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  let expires = '';
+  const { result, sent, stored } = await refreshWithCredential(connection, control, version,
+    (now) => ({ accessExpiresAt: expires = at(now + 30_000), refreshExpiresAt: at(now - 1000) }));
+  assert.equal(result.state, 'succeeded');
+  assert(sent.length > 0);
+  assert(sent.every(({ path, authorization }) => path !== renewal && authorization === current));
+  assert.equal(stored.accessExpiresAt, expires);
+  assert.equal(stored.state, 'active');
+});
+startFixture('D2 e: both tokens run out ends as AUTH_EXPIRED, nothing is sent', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  const { result, sent } = await refreshWithCredential(connection, control, version,
+    (now) => ({ accessExpiresAt: at(now - 1000), refreshExpiresAt: at(now - 1000) }));
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'AUTH_EXPIRED');
+  assert.deepEqual(sent, []);
+});
+startFixture('D2 f: a 401 with an hour left stays CONNECTION_REQUIRED and starts no renewal', async ({ connection, control, version }) => {
+  await activate(connection, version);
+  control.response = async () => jsonReply({ message: 'Bad credentials' }, 401);
+  const { result, sent } = await refreshWithCredential(connection, control, version,
+    (now) => ({ accessExpiresAt: at(now + 3_600_000) }));
+  control.response = undefined;
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'CONNECTION_REQUIRED');
+  assert(sent.length > 0);
+  assert(sent.every(({ path }) => path !== renewal));
+});
