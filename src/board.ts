@@ -1752,7 +1752,8 @@ type PublicLabel = { id: string; label: string };
 
 function publicLabel(value: unknown, field: string): string {
   const label = text(value, field, 1, 200);
-  if (/[\x00-\x1f\x7f-\x9f]/.test(label)) invalid(field, 'Public labels cannot contain control characters.');
+  // Also the nine text-direction controls (R170 C2); the same pattern is in public-export.ts, label().
+  if (/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(label)) invalid(field, 'Public labels cannot contain control characters.');
   return label;
 }
 

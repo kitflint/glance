@@ -83,7 +83,8 @@ function integer(value: unknown, min: number, max: number): number {
 }
 
 function label(value: unknown): string {
-  requireValue(typeof value === 'string' && value.length >= 1 && value.length <= 200 && !/[\x00-\x1f\x7f-\x9f]/.test(value));
+  // Also the nine text-direction controls (R170 C2); the same pattern is in board.ts, publicLabel().
+  requireValue(typeof value === 'string' && value.length >= 1 && value.length <= 200 && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(value));
   return value;
 }
 

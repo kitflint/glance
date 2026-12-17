@@ -364,6 +364,72 @@ check('P07 serializer rejects unknown nested keys, invalid ordinals, cycles and 
   assert.equal(createPublicExport({ ...source, token: saved.version }), undefined);
 });
 
+// R170 C2 (Fable c45 decision 18, c47 decisions 4 to 6): the nine direction-control characters, U+202A to U+202E and
+// U+2066 to U+2069, can make a public label read differently from what it is. They are refused like other control characters.
+const c2Controls = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069];
+const c2Sentence = 'Public labels cannot contain control characters.';
+
+function c2Refused(result: object, field: string) {
+  refuse(result, 'INVALID_INPUT');
+  assert.deepEqual((result as Failure).error, { code: 'INVALID_INPUT', message: c2Sentence, fields: [field] });
+}
+
+check('C2 a: a project label with any of the nine direction controls is refused at input', (fixture) => {
+  const { board } = fixture();
+  const saved = load(board, snapshot(2));
+  for (const point of c2Controls) {
+    const input = request(saved);
+    input.labels.project = 'Release' + String.fromCodePoint(point) + 'plan';
+    c2Refused(board.preparePublicReport(input), 'labels.project');
+  }
+  assert.deepEqual(ok(board.read()), saved);
+});
+
+check('C2 b: task, milestone and workstream labels with U+202E or U+2067 are refused at input', (fixture) => {
+  const { board } = fixture();
+  const saved = load(board, snapshot(2));
+  for (const kind of ['tasks', 'milestones', 'workstreams'] as const) {
+    for (const control of ['\u202e', '\u2067']) {
+      const input = request(saved);
+      input.labels[kind].push({ id: saved.snapshot[kind][0].id, label: 'Label' + control + 'text' });
+      c2Refused(board.preparePublicReport(input), 'labels.' + kind + '[0].label');
+    }
+  }
+});
+
+check('C2 c: the export check refuses a task label with U+2066 as it refuses U+0007', (fixture) => {
+  const { board } = fixture();
+  const saved = load(board, snapshot(3));
+  const source = ok(board.preparePublicReport(request(saved))).report;
+  assert(createPublicExport(structuredClone(source)));
+  for (const control of ['\u0007', '\u2066']) {
+    const invalid = structuredClone(source);
+    invalid.tasks[0].label = 'Task' + control + '1';
+    assert.equal(createPublicExport(invalid), undefined, JSON.stringify(control));
+  }
+});
+
+check('C2 d: marks right-to-left writing uses stay allowed; U+0007 stays refused (pins)', (fixture) => {
+  const { board } = fixture();
+  const saved = load(board, snapshot(2));
+  const allowed = ['Plan\u200e 1', 'Plan\u200f 1', 'Plan\u061c 1', '\u0645\u0634\u0631\u0648\u0639', '\u05e4\u05e8\u05d5\u05d9\u05e7\u05d8'];
+  for (const label of allowed) {
+    const input = request(saved);
+    input.labels.project = label;
+    input.labels.tasks.push({ id: saved.snapshot.tasks[0].id, label });
+    const pack = ok(board.preparePublicReport(input));
+    assert.equal(pack.report.project.label, label);
+    assert.equal(pack.report.tasks[0].label, label);
+  }
+  // U+0007 is refused today by the general text check (board.ts text()), before publicLabel, with its own sentence.
+  const input = request(saved);
+  input.labels.project = 'Bell\u0007label';
+  const bell = board.preparePublicReport(input);
+  refuse(bell, 'INVALID_INPUT');
+  assert.deepEqual((bell as Failure).error,
+    { code: 'INVALID_INPUT', message: 'Expected text with a supported length and characters.', fields: ['labels.project'] });
+});
+
 
 type Diagnostic = (message: string) => void;
 
