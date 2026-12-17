@@ -107,6 +107,10 @@ function applyStatusLine(record, input, now) {
   }
   if (p.reading === undefined) { applyLog(record); return p; }
   if (!p.reading.known) {
+    // An older Claude Code sends no context_window: a reading from the session log stays, so the meter does not
+    // flicker between status lines and hooks (R170 A12). Only with no log reading is the format unknown.
+    applyLog(record);
+    if (record.reading?.known && record.reading.source === 'log') return p;
     record.tokens = null;
     record.reading = { known: false, source: 'statusline', reason: p.reading.reason, at: now };
     return p;

@@ -61,3 +61,69 @@ test('a status line that follows a log-only reading of the same request takes ov
   assert.equal(first.cache.exactFrom, 'statusline');
   assert.equal(first.tokens.context, 118000);
 });
+
+// R170 A12: an older Claude Code sends status lines without a context_window object. Such a line must not clear a
+// reading that came from the session log, or the meter flickers between every status line and every hook.
+const replyWithModel = (ms, read) => JSON.stringify({ type: 'assistant', timestamp: iso(ms), message: { model: 'claude-haiku-5-5', usage: {
+  input_tokens: 10, cache_creation_input_tokens: 790, cache_read_input_tokens: read, cache_creation: { ephemeral_1h_input_tokens: 790 } } } }) + '\n';
+const noWindow = (log, dir) => ({ session_id: sid, cwd: dir, transcript_path: log, version: '2.0.1', model: { id: 'claude-haiku-5-5' } }); // Haiku 5.5: the one model whose profile has a window
+
+test('A12 a status line without context_window keeps the reading a hook took from the session log', (t) => {
+  const { dir, env } = tempState(t);
+  const log = join(dir, 'session.jsonl');
+  writeFileSync(log, replyWithModel(t0 + 20000, 117200));
+  const first = ingest('Stop', { session_id: sid, transcript_path: log, cwd: dir }, { env, now: iso(t0 + 21000) }).record;
+  assert.equal(first.reading.known, true);
+  assert.equal(first.reading.source, 'log');
+  assert.equal(first.tokens.context, 118000);
+  const r = ingest('statusline', noWindow(log, dir), { env, now: iso(t0 + 22000) }).record;
+  assert.deepEqual(r.tokens, first.tokens);
+  assert.equal(r.reading.known, true);
+  assert.equal(r.reading.source, 'log');
+});
+
+test('A12 status lines without context_window and hooks in turn never make the reading unknown', (t) => {
+  const { dir, env } = tempState(t);
+  const log = join(dir, 'session.jsonl');
+  writeFileSync(log, replyWithModel(t0 + 20000, 117200));
+  const steps = [
+    ['Stop', { session_id: sid, transcript_path: log, cwd: dir }],
+    ['statusline', noWindow(log, dir)],
+    ['statusline', noWindow(log, dir)],
+    ['Stop', { session_id: sid, transcript_path: log, cwd: dir }],
+  ];
+  steps.forEach(([kind, input], n) => {
+    const r = ingest(kind, input, { env, now: iso(t0 + 21000 + n * 1000) }).record;
+    assert.equal(r.reading.known, true, `after step ${n + 1} (${kind})`);
+    assert.equal(r.tokens?.context, 118000, `after step ${n + 1} (${kind})`);
+  });
+});
+
+test('A12 with no transcript path a status line without context_window says unknown status-line format (pin)', (t) => {
+  const { dir, env } = tempState(t);
+  const r = ingest('statusline', { session_id: sid, cwd: dir, version: '2.0.1', model: { id: 'claude-opus-5-5' } }, { env, now: iso(t0 + 22000) }).record;
+  assert.equal(r.tokens, null);
+  assert.equal(r.reading.known, false);
+  assert.equal(r.reading.reason, 'unknown status-line format');
+});
+
+test('A12 a status-line reading followed by a line without context_window, with no newer or no readable log, is cleared as today (pin)', (t) => {
+  for (const variant of ['older log', 'unreadable log']) {
+    const { dir, env } = tempState(t);
+    const log = join(dir, 'session.jsonl');
+    if (variant === 'older log') writeFileSync(log, replyWithModel(t0 - 600000, 90000)); // ten minutes before the status line's request
+    const transcript = variant === 'older log' ? log : join(dir, 'missing.jsonl');
+    const known = ingest('statusline', {
+      session_id: sid, cwd: dir, transcript_path: transcript, version: '2.1.334', model: { id: 'claude-opus-5-5' },
+      context_window: { context_window_size: 1000000, current_usage: { input_tokens: 10, cache_creation_input_tokens: 790, cache_read_input_tokens: 117200 } },
+      prompt_cache: { ttl: '1h', expires_at: (t0 + 3600000) / 1000, warm: true },
+    }, { env, now: iso(t0 + 25000) }).record;
+    assert.equal(known.reading.known, true, variant);
+    assert.equal(known.reading.source, 'statusline', variant);
+    const r = ingest('statusline', noWindow(transcript, dir), { env, now: iso(t0 + 26000) }).record;
+    assert.equal(r.tokens, null, variant);
+    assert.equal(r.reading.known, false, variant);
+    assert.equal(r.reading.source, 'statusline', variant);
+    assert.equal(r.reading.reason, 'unknown status-line format', variant);
+  }
+});
