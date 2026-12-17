@@ -153,3 +153,69 @@ test('R078 review: uninstall restores only the backup its own install record nam
   assert.equal(r.ok, false, 'refused');
   assert.equal(readFileSync(settingsPath, 'utf8'), before, 'the settings are unchanged');
 });
+
+// R170 A6: Claude Code may write its settings between SmartZone's read and its write. The settings are read again just
+// before the write; if they changed, nothing is written. The seam `hooks.beforeSettingsWrite` runs just before that read.
+const changedWhileInstalling = 'Your Claude Code settings changed while SmartZone was installing, so nothing was changed. Run install again.';
+const changedWhileUninstalling = 'Your Claude Code settings changed while SmartZone was uninstalling, so nothing was changed. Run uninstall again.';
+const installRecords = (dir) => (existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')).filter((n) => n.startsWith('install-')) : []);
+
+test('A6 install refuses and writes nothing when the settings change before its write', (t) => {
+  const { dir } = tempState(t);
+  const settingsPath = copy(t);
+  const theirs = original.replace('"opus"', '"sonnet"');
+  const r = install({ settingsPath, folder: dir, level: 'handover', hooks: { beforeSettingsWrite: () => writeFileSync(settingsPath, theirs) } });
+  assert.deepEqual(r, { ok: false, message: changedWhileInstalling });
+  assert.deepEqual(readFileSync(settingsPath), Buffer.from(theirs));
+  assert.deepEqual(installRecords(dir), []);
+  assert.equal(existsSync(join(dir, 'user.json')), false, 'the level is not set by this call');
+});
+
+test('A6 install refuses when a settings file appears before its write, and leaves that file untouched', (t) => {
+  const { dir } = tempState(t);
+  const settingsPath = copy(t, null);
+  const theirs = '{\n  "model": "fable"\n}\n';
+  const r = install({ settingsPath, folder: dir, hooks: { beforeSettingsWrite: () => writeFileSync(settingsPath, theirs) } });
+  assert.deepEqual(r, { ok: false, message: changedWhileInstalling });
+  assert.deepEqual(readFileSync(settingsPath), Buffer.from(theirs));
+  assert.deepEqual(installRecords(dir), []);
+  assert.equal(existsSync(join(dir, 'user.json')), false);
+});
+
+test('A6 uninstall refuses and changes nothing when the settings change before its write', (t) => {
+  const { dir } = tempState(t);
+  const settingsPath = copy(t);
+  assert.equal(install({ settingsPath, folder: dir, level: 'read' }).ok, true);
+  const installed = readFileSync(settingsPath, 'utf8');
+  const theirs = installed.replace('"opus"', '"sonnet"');
+  const r = uninstall({ settingsPath, folder: dir, hooks: { beforeSettingsWrite: () => writeFileSync(settingsPath, theirs) } });
+  assert.deepEqual(r, { ok: false, message: changedWhileUninstalling });
+  assert.deepEqual(readFileSync(settingsPath), Buffer.from(theirs));
+  assert.equal(installRecords(dir).length, 1, 'the install record stays');
+  assert.equal(readdirSync(join(dir, 'backups')).filter((n) => n.startsWith('settings-')).length, 1, 'the backup stays');
+  assert.equal(readUserSettings(dir).level, 'read');
+  const again = uninstall({ settingsPath, folder: dir });
+  assert.equal(again.ok, false);
+  assert.match(again.message, /^Your settings changed after SmartZone was installed/);
+});
+
+test('A6 a normal install and uninstall are unchanged, with or without a seam that changes nothing', (t) => {
+  for (const hooks of [undefined, { beforeSettingsWrite: () => {} }]) {
+    const { dir } = tempState(t);
+    const settingsPath = copy(t);
+    let calls = 0;
+    const seam = hooks && { beforeSettingsWrite: () => { calls += 1; } };
+    const r = install({ settingsPath, folder: dir, level: 'read', now: Date.parse('2026-12-18T02:00:00Z'), ...(seam ? { hooks: seam } : {}) });
+    assert.deepEqual(r.ok, true);
+    assert.equal(r.message, 'SmartZone is installed at level read. A byte-exact copy of your old settings is in the SmartZone state folder.');
+    assert.deepEqual(readFileSync(join(dir, 'backups', 'settings-2026-12-18T02-00-00.000Z.json')), Buffer.from(original));
+    assert.deepEqual(installRecords(dir), ['install-2026-12-18T02-00-00.000Z.json']);
+    assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).statusLine.command, `"${process.execPath}" "${statusLineScript}"`);
+    assert.equal(readUserSettings(dir).level, 'read');
+    const u = uninstall({ settingsPath, folder: dir, ...(seam ? { hooks: seam } : {}) });
+    assert.deepEqual(u, { ok: true, message: 'SmartZone is uninstalled, and your old settings are back byte for byte.' });
+    assert.deepEqual(readFileSync(settingsPath), Buffer.from(original));
+    assert.deepEqual(installRecords(dir), []);
+    if (seam) assert.equal(calls, 2, 'the seam runs once in install and once in uninstall');
+  }
+});

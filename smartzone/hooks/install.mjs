@@ -89,6 +89,16 @@ function writeAtomicBytes(path, bytes) {
   try { renameSync(temporary, path); } catch (error) { rmSync(temporary, { force: true }); throw error; }
 }
 
+/**
+ * R170 A6: the settings read again just before a write. Unchanged means: still absent if it was absent, or the same
+ * bytes (SHA-256) as the first read. Claude Code may write its settings at any time; a change since then wins.
+ */
+function stillAsRead(path, bytes) {
+  let now;
+  try { now = readFileSync(path); } catch (error) { return bytes === null && error?.code === 'ENOENT'; }
+  return bytes !== null && sha(now) === sha(bytes);
+}
+
 /** Sets `level` in user.json, keeping every other field. */
 function setLevel(folder, level) {
   const current = readJsonPrivate(join(folder, 'user.json'), 64 * 1024);
@@ -100,7 +110,7 @@ function setLevel(folder, level) {
  * Returns { ok, message, diff }. `dryRun` shows the change and writes nothing. `level` is "read" (status line only)
  * or "handover" (status line and hooks); "auto" also needs the watcher (GML-S07) and is refused here.
  */
-export function install({ settingsPath, folder, level = 'read', nodePath = process.execPath, dryRun = false, now = Date.now() }) {
+export function install({ settingsPath, folder, level = 'read', nodePath = process.execPath, dryRun = false, now = Date.now(), hooks = {} }) {
   if (!['read', 'handover'].includes(level)) return { ok: false, message: 'Install supports the levels "read" and "handover". Auto comes with the watcher.' };
   const scripts = [hookScript, statusLineScript].some(unsafeInCommand)
     ? 'SmartZone is in a folder whose path contains a character it cannot put in a command safely. Move it to a plain folder and install again.'
@@ -125,15 +135,21 @@ export function install({ settingsPath, folder, level = 'read', nodePath = proce
   const name = stamp(now);
   if (exists) writeJsonAtomic(backups, `settings-${name}.json`, null, { raw: bytes, limit: 4 * 1024 * 1024 });
   writeJsonAtomic(backups, `install-${name}.json`, { schema: 1, settingsPath, existed: exists, backup: exists ? `settings-${name}.json` : null, beforeSha256: exists ? sha(bytes) : null, installedSha256: sha(Buffer.from(text)), level });
+  hooks.beforeSettingsWrite?.(); // a test seam; no caller passes it in the product
+  if (!stillAsRead(settingsPath, bytes)) {
+    rmSync(join(backups, `install-${name}.json`), { force: true }); // so a later uninstall does not act on it
+    return { ok: false, message: 'Your Claude Code settings changed while SmartZone was installing, so nothing was changed. Run install again.' };
+  }
   writeAtomicBytes(settingsPath, text);
   setLevel(folder, level);
   return { ok: true, diff, message: `SmartZone is installed at level ${level}. A byte-exact copy of your old settings is in the SmartZone state folder.` };
 }
 
 const mkdirPrivate = (p) => mkdirSync(p, { recursive: true, mode: 0o700 });
+const changedWhileUninstalling = 'Your Claude Code settings changed while SmartZone was uninstalling, so nothing was changed. Run uninstall again.';
 
 /** Restores the newest install's backup, byte for byte, if the settings are still exactly what that install wrote. */
-export function uninstall({ settingsPath, folder, dryRun = false }) {
+export function uninstall({ settingsPath, folder, dryRun = false, hooks = {} }) {
   const backups = join(folder, 'backups');
   const newest = existsSync(backups) ? readdirSync(backups).filter((n) => /^install-[0-9TZ.-]+\.json$/.test(n)).sort().pop() : undefined;
   const record = newest ? readJsonPrivate(join(backups, newest)) : undefined;
@@ -150,9 +166,13 @@ export function uninstall({ settingsPath, folder, dryRun = false }) {
       ? readPrivateBytes(join(backups, record.backup), 4 * 1024 * 1024) : undefined;
     if (!original || sha(original) !== record.beforeSha256) return { ok: false, message: 'The saved copy of your old settings does not match its checksum, so uninstall changed nothing.' };
     if (dryRun) return { ok: true, message: 'Dry run: uninstall would put your old settings back byte for byte. Nothing was changed.' };
+    hooks.beforeSettingsWrite?.(); // a test seam; no caller passes it in the product
+    if (!stillAsRead(settingsPath, current)) return { ok: false, message: changedWhileUninstalling };
     writeAtomicBytes(settingsPath, original);
   } else {
     if (dryRun) return { ok: true, message: 'Dry run: uninstall would remove the settings file SmartZone created. Nothing was changed.' };
+    hooks.beforeSettingsWrite?.(); // a test seam; no caller passes it in the product
+    if (!stillAsRead(settingsPath, current)) return { ok: false, message: changedWhileUninstalling };
     rmSync(settingsPath, { force: true });
   }
   rmSync(join(backups, newest), { force: true });
