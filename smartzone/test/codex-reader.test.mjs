@@ -141,3 +141,45 @@ test('branch review core 6: offsets for 90 rollouts are saved (more than a sessi
   assert.equal(Object.keys(offsets).length, 90);
   assert.ok(readFileSync(join(s.dir, 'codex-offsets.json')).length > 16 * 1024, 'over the record limit');
 });
+
+// Fable c46 decision 2 (c45 finding 2): a Codex model change forgets the stored window, the A10 rule for Codex records.
+function modelChange(t, more) {
+  const s = setup(t);
+  const path = rollout(s); // model gpt-5.1-codex, a known reading with window 258400
+  utimesSync(path, now / 1000, now / 1000);
+  readCodex({ env: s.env, now });
+  assert.equal(recordOf(s).limits.modelWindow, 258400);
+  appendFileSync(path, more.map(line).join(''));
+  utimesSync(path, now / 1000, now / 1000);
+  readCodex({ env: s.env, now });
+  return recordOf(s);
+}
+const turn = (model) => ({ timestamp: '2026-11-25T22:20:00.000Z', type: 'turn_context', payload: { model, cwd: 'x' } });
+
+test('Codex model change without a token count forgets the first model window', (t) => {
+  const rec = modelChange(t, [turn('gpt-5.2-codex')]);
+  const last = sample.at(-1).payload.info.last_token_usage;
+  assert.equal(rec.model, 'gpt-5.2-codex');
+  assert.equal(rec.limits, null);
+  assert.equal(rec.lines, null);
+  assert.equal(rec.state, 'No reading yet');
+  assert.deepEqual(rec.reading, { known: false, source: 'codex-log', reason: 'model window unknown', at: new Date(sample.at(-1).timestamp).toISOString() });
+  assert.deepEqual(rec.tokens, { context: last.input_tokens, cacheRead: last.cached_input_tokens, cacheWrite: null, input: Math.max(0, last.input_tokens - last.cached_input_tokens) });
+});
+
+test('Codex model change: the same model again without a token count keeps its window (pin)', (t) => {
+  const rec = modelChange(t, [turn('gpt-5.1-codex')]);
+  assert.equal(rec.model, 'gpt-5.1-codex');
+  assert.equal(rec.limits.modelWindow, 258400);
+  assert.equal(rec.reading.known, true);
+});
+
+test('Codex model change with a token count uses the reported window (pin)', (t) => {
+  const event = structuredClone(sample.at(-1));
+  event.timestamp = '2026-11-25T22:21:00.000Z';
+  event.payload.info.model_context_window = 400000;
+  const rec = modelChange(t, [turn('gpt-5.2-codex'), event]);
+  assert.equal(rec.model, 'gpt-5.2-codex');
+  assert.equal(rec.limits.modelWindow, 400000);
+  assert.equal(rec.reading.known, true);
+});

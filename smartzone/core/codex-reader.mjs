@@ -137,6 +137,8 @@ export function applyCodex(record, { reading, first, now, profiles, user }) {
   record.cache.kind = 'estimate';
   if (first?.cwd && !record.projectRoot) { record.projectRoot = realOrSame(first.cwd); record.projectName = nameOf(record.projectRoot); }
   if (first?.version) record.toolVersion = first.version;
+  // A model change forgets the stored window, so the first model's window is not used for the new one (A10 rule).
+  if (record.model && reading.model && record.model !== reading.model) record.limits = null;
   if (reading.model) record.model = reading.model;
   if (reading.known) {
     record.tokens = { context: reading.context, cacheRead: reading.cacheRead, cacheWrite: null, input: reading.input };
