@@ -1196,6 +1196,19 @@ class GithubConnection {
           }
           this.#credentialState = priorState;
         }
+        // Fable c45 decision 5: a first connection that the board refused leaves no pending sign-in stored. Only while the
+        // saved board never moved (the case the fenced clean-up skips), never after a cancel, and only the entry this select
+        // wrote. Any failure here changes nothing more: the leftover is unusable and the next start() removes it.
+        if (!previous && error instanceof BoardRefusal && !work.controller.signal.aborted) {
+          try {
+            const current = saved(this.#board);
+            if (sameTarget(current, work.board) && epoch(current) === epoch(work.board)) {
+              const stored = await vault.read();
+              const left = stored ? credential(stored, target, config.clientId) : null;
+              if (left && left.connectionEpoch === connectionEpoch && left.state === 'pending-selection') await vault.remove();
+            }
+          } catch { /* nothing more: the original error goes on unchanged */ }
+        }
         if (error instanceof BoardRefusal || work.controller.signal.aborted || keyringTimedOut(error)) throw error;
         refuse('CREDENTIAL_ROTATION_UNCERTAIN');
       }

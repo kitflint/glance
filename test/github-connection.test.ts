@@ -810,7 +810,7 @@ startFixture('D6 f: a write-back that itself is rejected ends as CREDENTIAL_ROTA
   assert(!JSON.stringify(result).includes('Synthetic private write-back fault'));
   assert.equal(control.opens, control.closes);
 });
-startFixture('D6 g: a first connection whose board step refuses ends exactly as today (no earlier sign-in to put back)', async ({ connection, control, board, version }) => {
+startFixture('D6 g: a first connection whose board step refuses fails as today and leaves nothing stored', async ({ connection, control, board, version }) => {
   const operationId = await choose(connection, version);
   control.beforeWrite = async (bytes) => {
     if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
@@ -822,8 +822,61 @@ startFixture('D6 g: a first connection whose board step refuses ends exactly as 
   assert.equal(result.state, 'failed');
   assert.equal(result.code, 'REVISION_CONFLICT');
   assert.equal(control.writes, 1);
+  assert.equal(control.deletes, 1);
+  assert.equal(control.storage.size, 0);
+  assert.equal(control.opens, control.closes);
+});
+startFixture('C45 T2 b: after a first connection the board refused, a new start, choose and select succeed', async ({ connection, control, board, version }) => {
+  const operationId = await choose(connection, version);
+  control.beforeWrite = async (bytes) => {
+    if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
+    control.beforeWrite = undefined;
+    assert(!('error' in board.change({ ...version(), operation: { type: 'project.edit', fields: { goal: 'Outside change during a first connection' } } })));
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  assert.equal((await statusOf(connection, operationId)).code, 'REVISION_CONFLICT');
+  const again = await choose(connection, version);
+  connection.select(session, { ...version(), operationId: again, repositoryId: '1234' });
+  const result = await statusOf(connection, again);
+  assert.equal(result.state, 'succeeded');
+  assert.equal(control.storage.size, 1);
+  assert.equal(JSON.parse([...control.storage.values()][0].toString()).state, 'active');
+  assert.equal(control.opens, control.closes);
+});
+startFixture('C45 T2 c: a first connection cancelled during its first write ends as today (pin)', async ({ connection, control, version }) => {
+  const operationId = await choose(connection, version);
+  const held = holdPendingWrite(control);
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  try {
+    await held.began();
+    connection.cancel(session, { operationId });
+  } finally { held.write.release(); }
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'cancelled');
+  assert.equal(result.code, 'AUTH_CANCELLED');
+  assert.equal(control.writes, 1);
   assert.equal(control.deletes, 0);
   assert.equal(control.storage.size, 1);
   assert.equal(JSON.parse([...control.storage.values()][0].toString()).state, 'pending-selection');
+  assert.equal(control.opens, control.closes);
+});
+startFixture('C45 T2 d: a rejected removal after a refused first connection still fails as REVISION_CONFLICT with no private text', async ({ connection, control, board, version }) => {
+  const operationId = await choose(connection, version);
+  control.beforeWrite = async (bytes) => {
+    if (JSON.parse(bytes.toString()).state !== 'pending-selection') return;
+    control.beforeWrite = undefined;
+    assert(!('error' in board.change({ ...version(), operation: { type: 'project.edit', fields: { goal: 'Outside change during a first connection' } } })));
+  };
+  control.beforeRemove = async () => {
+    control.beforeRemove = undefined;
+    throw new Error('Synthetic private removal fault');
+  };
+  connection.select(session, { ...version(), operationId, repositoryId: '1234' });
+  const result = await statusOf(connection, operationId);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'REVISION_CONFLICT');
+  assert(!JSON.stringify(result).includes('Synthetic private removal fault'));
+  assert.equal(control.beforeRemove, undefined); // the removal was tried and rejected
+  assert.equal(control.storage.size, 1);
   assert.equal(control.opens, control.closes);
 });
