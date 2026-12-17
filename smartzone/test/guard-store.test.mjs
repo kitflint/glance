@@ -212,3 +212,16 @@ test('R078 review: a guard file that names another session is not read as that s
   writeJsonAtomic(join(dir, 'guard'), `${sid}.json`, { ...newGuard(sid2), state: 'CLEAR_PENDING' });
   assert.equal(readGuard(dir, sid), undefined);
 });
+
+test('A5 a replayed .pending beside a taken .claimed cannot be claimed again and is swept after 24 hours (documented limit, pin)', (t) => {
+  const { dir } = tempState(t);
+  writeClaim(dir, hid, { sessionId: sid });
+  const pending = join(dir, 'claims', `${hid}.pending`), claimed = join(dir, 'claims', `${hid}.claimed`);
+  writeFileSync(claimed, JSON.stringify({ sessionId: sid })); // as if claim() took it before a replay wrote .pending again
+  assert.equal(claim(dir, hid), false);
+  assert.equal(existsSync(pending), true);
+  assert.equal(existsSync(claimed), true);
+  withdrawOldClaims(dir, Date.now() + 25 * 3600000);
+  assert.equal(existsSync(pending), false);
+  assert.equal(existsSync(claimed), true);
+});

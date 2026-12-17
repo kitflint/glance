@@ -134,6 +134,9 @@ function performSide(folder, guardId, a) {
     else if (a.kind === 'markOldEnded') markEnded(folder, a.sessionId, a.at);
     else if (a.kind === 'writeClaim') {
       // A claim the new session has already taken is never offered again by a replay.
+      // A claim() between this check and the write can leave a .pending beside its .claimed. It stays on purpose: it cannot
+      // be claimed again (.claimed is created exclusively), nothing lists pending claims, and withdrawOldClaims removes it
+      // after 24 hours. Withdrawing it here could land between claim()'s two steps and lose the claim (R170 A5).
       if (existsSync(join(sub(folder, 'claims'), `${a.id}.claimed`))) return true;
       const root = readJsonPrivate(join(folder, 'sessions', `${guardId}.json`))?.projectRoot;
       writeClaim(folder, a.id, { sessionId: guardId, projectRoot: typeof root === 'string' ? root : null, at: a.at });
