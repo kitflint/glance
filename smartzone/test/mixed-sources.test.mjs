@@ -172,3 +172,23 @@ test('A10 a model change to a model the profiles do not know, with no reported w
   assert.equal(r.reading.reason, 'model window unknown');
   assert.equal(r.tokens.context, 118000);
 });
+
+// R170 B17 (Fable c46 decision 8): at ingest TMUX_PANE is the tmux terminal only when it is a pane id, % and digits.
+const hookWith = (t, extraEnv) => {
+  const { dir, env } = tempState(t);
+  return ingest('SessionStart', { session_id: sid, cwd: dir, source: 'startup' }, { env: { ...env, ...extraEnv }, now: iso(t0) }).record;
+};
+
+test('B17 a TMUX_PANE that is not %N (main:1) is not recorded as the tmux terminal', (t) => {
+  const r = hookWith(t, { TMUX_PANE: 'main:1' });
+  assert.notEqual(r.terminal.driver, 'tmux');
+  assert.deepEqual(r.terminal, { driver: null, id: null });
+});
+
+test('B17 a TMUX_PANE of %3 is recorded as the tmux terminal (pin)', (t) => {
+  assert.deepEqual(hookWith(t, { TMUX_PANE: '%3' }).terminal, { driver: 'tmux', id: '%3' });
+});
+
+test('B17 HC_TERMINAL_ID pane-7 beside a TMUX_PANE of main:1 is recorded as hc (pin)', (t) => {
+  assert.deepEqual(hookWith(t, { HC_TERMINAL_ID: 'pane-7', TMUX_PANE: 'main:1' }).terminal, { driver: 'hc', id: 'pane-7' });
+});

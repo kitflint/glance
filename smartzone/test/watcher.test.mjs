@@ -476,3 +476,42 @@ test('R170 B12: the driver is asked about the session own terminal id, and an id
   assert.deepEqual(askedWrong, [['inspect', 't8']]);
   assert.equal(wrong.typed.length, 0);
 });
+
+// R170 B17 (Fable c46 decision 8): tmux reads any -t text that is not %N as a session or window name.
+function tmuxStandIn(w) {
+  const calls = { inspect: 0, inputEmpty: 0, typeLine: 0 };
+  const driver = {
+    name: 'tmux',
+    inspect: () => { calls.inspect += 1; return { ...w.screen.inspect }; },
+    inputEmpty: () => { calls.inputEmpty += 1; return true; },
+    typeLine: (id, text) => { calls.typeLine += 1; w.typed.push([id, text]); return true; },
+  };
+  return { calls, drivers: { tmux: driver, manual: manualDriver } };
+}
+
+test('B17 a tmux terminal id that is not %N (main:1.0) is refused before any driver call', (t) => {
+  const w = world(t, { record: { terminal: { driver: 'tmux', id: 'main:1.0' } } });
+  const s = tmuxStandIn(w);
+  assert.deepEqual(w.run({ drivers: s.drivers }), [{ sessionId: A, decision: 'manual', reason: 'terminal id not usable' }]);
+  assert.deepEqual(s.calls, { inspect: 0, inputEmpty: 0, typeLine: 0 });
+  assert.equal(w.typed.length, 0);
+  assert.equal(readGuard(w.dir, A).state, 'CLEAR_PENDING');
+});
+
+test('B17 tmux terminal ids work and %12x are refused the same way', (t) => {
+  for (const id of ['work', '%12x']) {
+    const w = world(t, { record: { terminal: { driver: 'tmux', id } } });
+    const s = tmuxStandIn(w);
+    assert.deepEqual(w.run({ drivers: s.drivers }), [{ sessionId: A, decision: 'manual', reason: 'terminal id not usable' }], id);
+    assert.deepEqual(s.calls, { inspect: 0, inputEmpty: 0, typeLine: 0 }, id);
+    assert.equal(w.typed.length, 0, id);
+  }
+});
+
+test('B17 a tmux pane id %12 is verified as today and the driver is called (pin)', (t) => {
+  const w = world(t, { record: { terminal: { driver: 'tmux', id: '%12' } } });
+  const s = tmuxStandIn(w);
+  assert.deepEqual(w.run({ drivers: s.drivers }), [{ sessionId: A, decision: 'typed /clear' }]);
+  assert.deepEqual(s.calls, { inspect: 1, inputEmpty: 1, typeLine: 1 });
+  assert.deepEqual(w.typed, [['%12', '/clear']]);
+});

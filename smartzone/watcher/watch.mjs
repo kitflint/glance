@@ -58,6 +58,9 @@ function verifyDriver(folder, record, { drivers, startTimeOf, platform, dryRun =
   if (!Number.isInteger(pid) || pid <= 0 || typeof term?.id !== 'string' || typeof term.driver !== 'string') return { ok: false, reason: 'no terminal id or pid from the session' };
   // The record is re-checked here, as at ingest: a tampered id or driver name is a refusal, never a crash (GML-S11 m9).
   if (!/^[%A-Za-z0-9_.:][%A-Za-z0-9_.:-]{0,63}$/.test(term.id)) return { ok: false, reason: 'terminal id not usable' };
+  // tmux reads any other -t text as a session or window name; its own pane ids are % and digits (R170 B17).
+  // The same pattern is in core/ingest.mjs, where TMUX_PANE is recorded.
+  if (term.driver === 'tmux' && !/^%[0-9]{1,9}$/.test(term.id)) return { ok: false, reason: 'terminal id not usable' };
   const driver = Object.hasOwn(drivers, term.driver) ? drivers[term.driver] : undefined;
   if (!driver || driver.name === 'manual' || typeof driver.inspect !== 'function') return { ok: false, reason: 'no driver for this terminal' };
   const started = startTimeOf(pid, platform);
