@@ -127,3 +127,48 @@ test('A12 a status-line reading followed by a line without context_window, with 
     assert.equal(r.reading.reason, 'unknown status-line format', variant);
   }
 });
+
+// R170 A10: a status line that changes the model forgets the stored window, so the new model's own window is used.
+// Opus 5.5 is reported with 600,000 here; Haiku 5.5's profile window is 1,000,000 (the one profile with a window).
+const usage = { input_tokens: 10, cache_creation_input_tokens: 790, cache_read_input_tokens: 117200 };
+const modelLine = (dir, model, size) => ({
+  session_id: sid, cwd: dir, version: '2.1.334', model: { id: model },
+  context_window: size === undefined ? { current_usage: usage } : { context_window_size: size, current_usage: usage },
+  prompt_cache: { ttl: '1h', expires_at: (t0 + 3600000) / 1000, warm: true },
+});
+
+test("A10 a model change without a reported window uses the new model's profile window", (t) => {
+  const { dir, env } = tempState(t);
+  assert.equal(ingest('statusline', modelLine(dir, 'claude-opus-5-5', 600000), { env, now: iso(t0 + 25000) }).record.limits.modelWindow, 600000);
+  const r = ingest('statusline', modelLine(dir, 'claude-haiku-5-5'), { env, now: iso(t0 + 26000) }).record;
+  assert.equal(r.model, 'claude-haiku-5-5');
+  assert.equal(r.reading.known, true);
+  assert.equal(r.limits.modelWindow, 1000000);
+});
+
+test('A10 the same model again without a reported window keeps its reported window (pin)', (t) => {
+  const { dir, env } = tempState(t);
+  ingest('statusline', modelLine(dir, 'claude-opus-5-5', 600000), { env, now: iso(t0 + 25000) });
+  const r = ingest('statusline', modelLine(dir, 'claude-opus-5-5'), { env, now: iso(t0 + 26000) }).record;
+  assert.equal(r.limits.modelWindow, 600000);
+});
+
+test("A10 a model change with a reported window uses the reported window (pin)", (t) => {
+  const { dir, env } = tempState(t);
+  ingest('statusline', modelLine(dir, 'claude-opus-5-5', 600000), { env, now: iso(t0 + 25000) });
+  const r = ingest('statusline', modelLine(dir, 'claude-haiku-5-5', 800000), { env, now: iso(t0 + 26000) }).record;
+  assert.equal(r.limits.modelWindow, 800000);
+});
+
+test('A10 a model change to a model the profiles do not know, with no reported window, has no window (pin)', (t) => {
+  const { dir, env } = tempState(t);
+  ingest('statusline', modelLine(dir, 'claude-opus-5-5', 600000), { env, now: iso(t0 + 25000) });
+  const r = ingest('statusline', modelLine(dir, 'claude-zeta-9-9'), { env, now: iso(t0 + 26000) }).record;
+  assert.equal(r.model, 'claude-zeta-9-9');
+  assert.equal(r.limits, null);
+  assert.equal(r.lines, null);
+  assert.equal(r.state, 'No reading yet');
+  assert.equal(r.reading.known, false);
+  assert.equal(r.reading.reason, 'model window unknown');
+  assert.equal(r.tokens.context, 118000);
+});

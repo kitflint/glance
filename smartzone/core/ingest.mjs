@@ -97,6 +97,8 @@ function applyStatusLine(record, input, now) {
     if (record.toolVersion && p.version && p.version !== record.toolVersion) markCold(record, 'Claude Code was upgraded');
     if (typeof record.events.fastMode === 'boolean' && typeof p.fastMode === 'boolean' && p.fastMode !== record.events.fastMode) markCold(record, 'fast mode was switched');
   }
+  // A new model forgets the stored window, so derive takes this line's window or the new model's profile (R170 A10).
+  if (record.model && p.model && p.model !== record.model) record.limits = null;
   if (p.model) record.model = p.model;
   if (p.version) record.toolVersion = p.version;
   if (typeof p.fastMode === 'boolean') record.events.fastMode = p.fastMode;
