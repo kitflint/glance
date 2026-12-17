@@ -60,6 +60,7 @@ function resetHandover(g) {
     handoverId: null, requestedAt: null, verifiedAt: null, clearSentAt: null, clearedAt: null, endedAt: null, blocks: 0,
     m8SentAt: null, m8StallShown: false, newSessionId: null, newSessionTurnAt: null, unverified: false, failedReason: null,
   });
+  delete g.waitNoted; // R170 A8: a later request notes a missing task list again
 }
 
 /** True when the caller must run the 10.5 check before calling transition with this Stop (rows 7 to 9). */
@@ -167,7 +168,17 @@ export function transition(guard, event, ctx = {}) {
       }
       if (g.state === 'REQUESTED' && g.blocks === 0) {
         if (event.stopHookActive) break; // row 1
-        if (!emptyList(event.backgroundTasks) || !emptyList(event.sessionCrons) || typeof ctx.tokens !== 'number') break; // row 6
+        if (!emptyList(event.backgroundTasks) || !emptyList(event.sessionCrons) || typeof ctx.tokens !== 'number') { // row 6
+          // R170 A8: the wait stays (a missing list is never read as empty); the journal says why, once per request.
+          const missing = !Array.isArray(event.backgroundTasks) || !Array.isArray(event.sessionCrons);
+          const running = [event.backgroundTasks, event.sessionCrons].some((v) => Array.isArray(v) && v.length > 0);
+          if (missing && !running && typeof ctx.tokens === 'number' && !g.waitNoted) {
+            g.waitNoted = true;
+            journal.push({ at, from: 'REQUESTED', to: 'REQUESTED', trigger: 'waiting: Claude Code did not report background tasks', handoverId: g.handoverId });
+          }
+          break;
+        }
+        delete g.waitNoted;
         g.handoverId = ctx.newId(); // row 5
         g.requestedAt = at;
         g.blocks = 1;

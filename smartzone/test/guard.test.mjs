@@ -337,3 +337,42 @@ test('row 19 (Joshua, 8 December 2026, as Fable 5.2 recommended): resuming the o
   // A SessionStart from compaction or a clear is not a resume and leaves DONE alone.
   for (const source of ['compact', 'clear']) assert.equal(transition(at('DONE', linked), { type: 'SessionStart', at: s(400), source }, auto).guard.state, 'DONE');
 });
+
+// R170 A8: a Stop without the background-task list still waits (row 6 unchanged; missing is never read as empty), and
+// the guard journal says why, once per request.
+const waitTrigger = 'waiting: Claude Code did not report background tasks';
+const waitLines = (journal) => journal.filter((j) => j.trigger === waitTrigger);
+
+test('A8 a Stop without background_tasks waits, sends nothing and notes the reason once in the journal', () => {
+  const r = transition(at('REQUESTED'), { type: 'Stop', at: s(1), sessionCrons: [] }, auto);
+  assert.equal(r.guard.state, 'REQUESTED'); assert.equal(r.guard.blocks, 0);
+  assert.deepEqual(r.actions, []);
+  assert.deepEqual(waitLines(r.journal).map(({ at: when, from, to }) => ({ at: when, from, to })), [{ at: s(1), from: 'REQUESTED', to: 'REQUESTED' }]);
+  assert.equal(r.journal.length, 1);
+});
+
+test('A8 a second such Stop adds no journal line and leaves the guard as it was', () => {
+  const first = transition(at('REQUESTED'), { type: 'Stop', at: s(1), sessionCrons: [] }, auto);
+  const second = transition(first.guard, { type: 'Stop', at: s(2), sessionCrons: [] }, auto);
+  assert.deepEqual(second.journal, []);
+  assert.deepEqual(second.actions, []);
+  assert.deepEqual(second.guard, first.guard);
+});
+
+test('A8 then a Stop with both lists empty sends M1 as today, and the note is cleared', () => {
+  const r = run(at('REQUESTED'), [
+    [{ type: 'Stop', at: s(1), sessionCrons: [] }, auto],
+    [{ type: 'Stop', at: s(2), ...idle }, auto],
+  ]);
+  assert.deepEqual(r.last.actions, [{ kind: 'block', message: 'M1', id: hid, tokens: 320000, handoverAt: 300000 }]);
+  assert.equal(r.guard.blocks, 1);
+  assert.equal(waitLines(r.journal).length, 1);
+  assert.equal('waitNoted' in r.guard, false, 'cleared when M1 is sent');
+});
+
+test('A8 a Stop with a running background task waits without the note (pin)', () => {
+  const r = transition(at('REQUESTED'), { type: 'Stop', at: s(1), backgroundTasks: ['x'], sessionCrons: [] }, auto);
+  assert.equal(r.guard.state, 'REQUESTED'); assert.equal(r.guard.blocks, 0);
+  assert.deepEqual(r.actions, []);
+  assert.deepEqual(r.journal, []);
+});
