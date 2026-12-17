@@ -350,6 +350,8 @@ export class SqliteStore {
     if (this.#firstSetupNeverFinished(this.#files())) return false;
     const main = this.#existingFiles();
     if (!main) return false;
+    // R218 follow-up 1: a board file emptied while this store has it open needs recovery, before any SQL runs.
+    if (this.#db && main.size === 0n) throw new StoreError('RECOVERY_REQUIRED', 'The board file cannot be read safely.');
     this.#mainIdentity ??= main;
     if (!this.#db) {
       if (this.#readOnly) this.#verifyReadHeader(main, true);

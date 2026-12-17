@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { connect } from 'node:net';
@@ -470,4 +470,18 @@ hostTest('R157 i: start-up on an empty board file left by a first setup gives th
   assert.equal(after.ok, true);
   assert.equal(after.initialized, true);
   assert.equal(after.snapshot.project.name, 'After a cut-short setup');
+});
+
+hostTest('R218 follow-up 1: a board file cut to 0 bytes while the host has it open answers 503 RECOVERY_REQUIRED', async (t, fixture) => {
+  const host = await fixture.open();
+  const headers = await session(host);
+  const created = await post(host.origin, '/api/initialize', headers, { kind: 'blank', name: 'Open board' });
+  assert.equal(created.status, 200, created.body.toString('utf8'));
+  assert.equal((await exchange(host.origin, '/api/board', { headers })).status, 200);
+  truncateSync(join(fixture.root, 'glance.sqlite'), 0);
+  const board = await exchange(host.origin, '/api/board', { headers });
+  assert.equal(board.status, 503, board.body.toString('utf8'));
+  assert.equal(json(board).error.code, 'RECOVERY_REQUIRED');
+  await host.stop();
+  assert.deepEqual(readdirSync(fixture.root), ['glance.sqlite']);
 });

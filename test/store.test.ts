@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openBoard } from '../src/board.ts';
+import { openBoard, openBoardReader } from '../src/board.ts';
 import type { Failure, Initialized, Changed } from '../src/board.ts';
 import { SqliteStore } from '../src/store.ts';
 
@@ -486,8 +486,8 @@ storeTest('R157 g: a setup that loses the race to another setup refuses and the 
   assert.deepEqual(read.snapshot, winner.snapshot);
 });
 
-// Today's code for this state is IO_NOT_COMMITTED on every read of the same store (probed in cycle 39, before the
-// R157 change); the point of the test is that the store that had the board open never answers "not set up".
+// R218 follow-up 1 (Fable c47 decision 7): the store that had the board open asks for recovery (it answered
+// IO_NOT_COMMITTED before); the point of the test is still that it never answers "not set up" and removes no file.
 storeTest('R157 h: a board that was open and is then cut to 0 bytes is refused on the same store, never not set up', (t, owned) => {
   const { root, file } = fixture(owned);
   const board = openTracked(owned, root);
@@ -497,7 +497,41 @@ storeTest('R157 h: a board that was open and is then cut to 0 bytes is refused o
   for (let attempt = 0; attempt < 3; attempt++) {
     const read = board.read();
     assert(!('initialized' in read), JSON.stringify(read));
-    assert.equal(errorCode(read), 'IO_NOT_COMMITTED', JSON.stringify(read));
+    assert.equal(errorCode(read), 'RECOVERY_REQUIRED', JSON.stringify(read));
+    assert.equal((read as Failure).recoveryAvailable, false, JSON.stringify(read));
+  }
+  assert.deepEqual(readdirSync(root), ['glance.sqlite']);
+});
+
+storeTest('R218 follow-up 1: a change on the same store after the board file is cut to 0 bytes also asks for recovery', (t, owned) => {
+  const { root, file } = fixture(owned);
+  const board = openTracked(owned, root);
+  ok(board.initialize({ kind: 'blank', name: 'Open board' }));
+  const read = ok(board.read());
+  assert(read.initialized);
+  truncateSync(file, 0);
+  const changed = board.change(edit(read, 'After the cut'));
+  assert.equal(errorCode(changed), 'RECOVERY_REQUIRED', JSON.stringify(changed));
+  assert(!('committed' in changed));
+  assert.deepEqual(readdirSync(root), ['glance.sqlite']);
+});
+
+storeTest('R218 follow-up 1: a read-only reader that had read the board asks for recovery after the cut (pin)', (t, owned) => {
+  const { root, file } = fixture(owned);
+  const writer = openTracked(owned, root);
+  ok(writer.initialize({ kind: 'blank', name: 'Open board' }));
+  assert.deepEqual(writer.close(), { closed: true });
+  const reader = openBoardReader(root);
+  try {
+    assert(ok(reader.read()).initialized);
+    truncateSync(file, 0);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const read = reader.read();
+      assert.equal(errorCode(read), 'RECOVERY_REQUIRED', JSON.stringify(read));
+      assert.equal((read as Failure).recoveryAvailable, false, JSON.stringify(read));
+    }
+  } finally {
+    reader.close();
   }
   assert.deepEqual(readdirSync(root), ['glance.sqlite']);
 });
