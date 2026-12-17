@@ -880,3 +880,30 @@ startFixture('C45 T2 d: a rejected removal after a refused first connection stil
   assert.equal(control.storage.size, 1);
   assert.equal(control.opens, control.closes);
 });
+startFixture('D14 a board edit during device sign-in ends it with REVISION_CONFLICT, stores nothing, and a new sign-in works (documented limit, pin)', async ({ connection, control, board, version }) => {
+  const entered = deferred(), remote = deferred();
+  control.response = async ({ url }) => {
+    if (url.pathname === '/login/device/code') return jsonReply(responses.device);
+    assert.equal(url.pathname, '/login/oauth/access_token');
+    entered.release();
+    await remote.promise; // GitHub's token answer is held while the board changes
+    return jsonReply(responses.pair);
+  };
+  const { operationId } = connection.start(session, version());
+  try {
+    await Promise.race([entered.promise, delay(2500).then(() => { throw new Error('Token request did not start'); })]);
+    assert(!('error' in board.change({ ...version(), operation: { type: 'project.edit', fields: { goal: 'Outside change during device sign-in' } } })));
+  } finally { remote.release(); }
+  const result = await statusOf(connection, operationId);
+  control.response = undefined;
+  assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'REVISION_CONFLICT');
+  const text = JSON.stringify(result);
+  for (const secret of [responses.pair.access_token, responses.pair.refresh_token, responses.device.device_code]) assert(!text.includes(secret));
+  assert.equal(control.writes, 0);
+  assert.equal(control.storage.size, 0);
+  assert.equal(control.opens, control.closes);
+  const again = await choose(connection, version);
+  assert.equal(connection.status(session, { operationId: again }).state, 'choosing-repository');
+  assert.equal(control.opens - control.closes, 1);
+});
