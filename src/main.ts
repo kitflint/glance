@@ -24,8 +24,14 @@ if (!startSupported()) {
   if (root === undefined || (isDefault && !ensureBoardFolder(root, isWindows))) {
     console.error('Glance could not prepare its default board folder' + (root ? ' at ' + root : '') + '.');
     if (root && !isWindows) {
-      const info = lstatSync(root, { throwIfNoEntry: false });
-      const hint = boardFolderHint(info && { isDirectory: info.isDirectory(), mode: info.mode }, chmodHint(root, 'folder').replace('g-w,o-w', 'go-rwx'));
+      // R170 C13: a folder that cannot be read gives no hint, never a stack trace.
+      let hint = '';
+      try {
+        const info = lstatSync(root, { throwIfNoEntry: false });
+        hint = boardFolderHint(info && { isDirectory: info.isDirectory(), mode: info.mode }, chmodHint(root, 'folder').replace('g-w,o-w', 'go-rwx'));
+      } catch {
+        hint = '';
+      }
       if (hint) console.error(hint);
     }
     console.error('Choose a folder instead: ' + messages.usage);

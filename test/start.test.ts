@@ -325,3 +325,43 @@ test('U01 any other start failure keeps the fixed line and never prints the erro
     rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+// R170 C13 (Fable c46 decision 9): preparing the default board folder never throws. Stand-in views only: every path
+// is reported as an existing folder or the view throws, so nothing is made on the real disk (Windows too).
+type BoardFolderView = NonNullable<Parameters<typeof ensureBoardFolder>[2]>;
+const accessError = () => Object.assign(new Error('EACCES: permission denied, lstat /home/p/.local'), { code: 'EACCES' });
+
+test('C13 an lstat that throws EACCES in the chain gives false, not a throw', () => {
+  const asked: string[] = [];
+  const view: BoardFolderView = {
+    lstat(name) { asked.push(name); throw accessError(); },
+    realpath(name) { return name; },
+    uid: 1000,
+    privateGroup() { return false; },
+  };
+  let result: boolean | undefined;
+  assert.doesNotThrow(() => { result = ensureBoardFolder('/home/p/.local/share/kitflint-glance/board', false, view); });
+  assert.equal(result, false);
+  assert.ok(asked.length > 0, 'the stand-in view was asked');
+});
+
+test('C13 a later view member (privateGroup) that throws EACCES gives false, not a throw', () => {
+  const folders = new Set(['/', '/home', '/home/p', '/home/p/.local', '/home/p/.local/share', '/home/p/.local/share/kitflint-glance', '/home/p/.local/share/kitflint-glance/board']);
+  const asked: string[] = [];
+  const view: BoardFolderView = {
+    // Every path is an existing folder, so ensurePrivateFolder never makes one; /home is group-writable, so the chain
+    // rule asks privateGroup, which throws.
+    lstat(name) {
+      if (!folders.has(name)) throw new Error('unexpected path ' + name);
+      const root = name === '/' || name === '/home';
+      return { isDirectory: true, isSymbolicLink: false, uid: root ? 0 : 1000, gid: root ? 0 : 1000, mode: name === '/home' ? 0o40775 : root ? 0o40755 : 0o40700 };
+    },
+    realpath(name) { return name; },
+    uid: 1000,
+    privateGroup() { asked.push('privateGroup'); throw accessError(); },
+  };
+  let result: boolean | undefined;
+  assert.doesNotThrow(() => { result = ensureBoardFolder('/home/p/.local/share/kitflint-glance/board', false, view); });
+  assert.equal(result, false);
+  assert.deepEqual(asked, ['privateGroup'], 'the throwing member was reached');
+});

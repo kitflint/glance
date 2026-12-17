@@ -69,10 +69,15 @@ export function ensureBoardFolder(folder: string, windows: boolean, view?: Chain
     }
     return true;
   }
-  const chain = view ?? posixChainView();
-  if (!ensurePrivateFolder(folder, chain)) return false;
-  const info = chain.lstat(folder);
-  return info !== undefined && info.isDirectory && !info.isSymbolicLink && (info.mode & 0o077) === 0;
+  // R170 C13: a folder in the chain that cannot be read (lstat EACCES) means "could not prepare", never a throw.
+  try {
+    const chain = view ?? posixChainView();
+    if (!ensurePrivateFolder(folder, chain)) return false;
+    const info = chain.lstat(folder);
+    return info !== undefined && info.isDirectory && !info.isSymbolicLink && (info.mode & 0o077) === 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Glance's own launch link: the only thing the opener is ever given (R055 F3). */
