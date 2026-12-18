@@ -243,7 +243,9 @@ two kinds of cost, both counted in normal messages: cold restarts, and re-readin
 - **Do not type while a handover waits, in Auto:** when the status line says "handover saved: type /clear", the
   watcher may type `/clear` at any moment. If you press a key in that terminal at the same moment, your key and
   `/clear` can end up on one line, and that line is sent as it is. If no clear follows, after one minute the status
-  line says "handover failed: clear not confirmed". The handover is still saved: type `/clear` yourself.
+  line says "handover failed: clear not confirmed". The handover is still saved: type `/clear` yourself. After that
+  message the new session is not told about the handover, so ask it there to read the handover file and continue from
+  its next steps.
 
 ## What has been tested
 
