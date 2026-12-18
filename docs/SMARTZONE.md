@@ -254,8 +254,9 @@ two kinds of cost, both counted in normal messages: cold restarts, and re-readin
   commit 349e75f) on the windows-2025, ubuntu-24.04 and ubuntu-26.04 runners; local runs used 24.22.1.
 - **Systems:** Windows 11, a Debian 12 container, and GitHub Actions runners (windows-2025, ubuntu-24.04 and
   ubuntu-26.04).
-- **Codex:** the reader was tested on recorded, cleaned rollout samples. The Codex version they came from is not
-  recorded yet.
+- **Codex:** the reader was tested on recorded, cleaned rollout samples; the Codex version they came from was not
+  recorded. On 18 December 2026 the reader was also run read-only on real Codex session files on Windows 11, from
+  Codex 0.153.0: it gave a reading for 1 of 1 sessions.
 - **tmux:** the driver was tested against a scripted stand-in, not a real tmux server. The check for which process is
   in front was tested with real processes in a real terminal in the Debian container.
 - **Not tested yet:** a trial on a real working machine.
