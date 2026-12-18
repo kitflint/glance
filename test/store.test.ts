@@ -535,3 +535,91 @@ storeTest('R218 follow-up 1: a read-only reader that had read the board asks for
   }
   assert.deepEqual(readdirSync(root), ['glance.sqlite']);
 });
+
+// R170 C12 (Fable c49 decision 6): a save that was cut off on a board with content. A reader never opens the board
+// beside a journal; a writable open undoes what was written. SQLite leaves a journal that holds no records in place on
+// a read, so after a kill at commit (a) only the next saved change removes it.
+/** Runs code in a child that must end by its own hard kill, started as killedSetup starts its child. */
+function killedChild(root: string, code: string) {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    encoding: 'utf8', timeout: 30_000, env: { ...process.env, KFG_KILL_ROOT: root },
+  });
+  assert(!child.stdout.includes('NOT KILLED'), child.stdout);
+  assert(child.status !== 0 || child.signal === 'SIGKILL', JSON.stringify({ status: child.status, signal: child.signal, stderr: child.stderr }));
+  assert.equal(child.stderr.includes('Error'), false, child.stderr);
+}
+
+/** A board with one saved change, closed; returns what a read gives. */
+function savedBoard(owned: OwnedFixtures, root: string) {
+  const board = openTracked(owned, root);
+  ok(board.change(edit(ok(board.initialize({ kind: 'blank', name: 'Board with content' })), 'Saved before the cut')));
+  const read = ok(board.read());
+  assert(read.initialized);
+  assert.deepEqual(board.close(), { closed: true });
+  assert.deepEqual(readdirSync(root), ['glance.sqlite']);
+  return read;
+}
+
+function readOnce(root: string) {
+  const reader = openBoardReader(root);
+  try { return reader.read(); } finally { reader.close(); }
+}
+
+function busyTwice(root: string) {
+  const left = boardFiles(root);
+  assert.deepEqual(left.map((entry) => entry.name), ['glance.sqlite', 'glance.sqlite-journal']);
+  assert.equal(errorCode(readOnce(root)), 'BOARD_BUSY');
+  assert.equal(errorCode(readOnce(root)), 'BOARD_BUSY');
+  assert.deepEqual(boardFiles(root), left, 'a refused reader changes no file');
+}
+
+storeTest('C12 a: a save killed at commit on a board with content keeps the reader busy until a writable open', (t, owned) => {
+  const { root } = fixture(owned);
+  const saved = savedBoard(owned, root);
+  killedChild(root, `
+    const { SqliteStore } = await import(${JSON.stringify(new URL('../src/store.ts', import.meta.url).href)});
+    const { openBoard } = await import(${JSON.stringify(new URL('../src/board.ts', import.meta.url).href)});
+    SqliteStore.prototype.commit = function () { process.kill(process.pid, 'SIGKILL'); };
+    const board = openBoard(process.env.KFG_KILL_ROOT);
+    const read = board.read();
+    const result = board.change({ boardId: read.snapshot.boardId, expectedVersion: read.version,
+      operation: { type: 'project.edit', fields: { goal: 'Cut off' } } });
+    console.log('NOT KILLED: ' + JSON.stringify(result));`);
+  busyTwice(root);
+  const writer = openTracked(owned, root);
+  const read = ok(writer.read());
+  assert(read.initialized);
+  assert.deepEqual(read, saved, 'the version from before the killed change');
+  assert.deepEqual(readdirSync(root).sort(), ['glance.sqlite', 'glance.sqlite-journal'], 'the read alone leaves a journal without records');
+  assert.equal(errorCode(readOnce(root)), 'BOARD_BUSY');
+  const changed = ok(writer.change(edit(read, 'Saved after the cut')));
+  assert.deepEqual(readdirSync(root), ['glance.sqlite'], 'one saved change removes the journal');
+  const fresh = ok(readOnce(root));
+  assert(fresh.initialized);
+  assert.equal(fresh.version, changed.version);
+  assert.equal(fresh.snapshot.project.goal, 'Saved after the cut');
+});
+
+storeTest('C12 b: a save killed after pages were written is undone by a writable open', (t, owned) => {
+  const { root, file } = fixture(owned);
+  const saved = savedBoard(owned, root);
+  const [committed] = boardFiles(root);
+  killedChild(root, `
+    const { DatabaseSync } = await import('node:sqlite');
+    const { join } = await import('node:path');
+    const db = new DatabaseSync(join(process.env.KFG_KILL_ROOT, 'glance.sqlite'));
+    db.exec('PRAGMA cache_size=2; BEGIN IMMEDIATE');
+    db.prepare('UPDATE state SET document=? WHERE slot=1').run('x'.repeat(4 * 1024 * 1024));
+    process.kill(process.pid, 'SIGKILL');
+    console.log('NOT KILLED');`);
+  const [cut] = boardFiles(root);
+  assert.notEqual(cut.sha256, committed.sha256, 'the killed save had written pages');
+  assert(readFileSync(file + '-journal').readUInt32BE(8) > 0, 'the journal holds records');
+  busyTwice(root);
+  const read = ok(openTracked(owned, root).read());
+  assert.deepEqual(read, saved, 'the version from before the killed save');
+  assert.deepEqual(readdirSync(root), ['glance.sqlite'], 'the writable read removes the journal');
+  const [after] = boardFiles(root);
+  assert.equal(after.bytes, committed.bytes);
+  assert.deepEqual(ok(readOnce(root)), saved);
+});
