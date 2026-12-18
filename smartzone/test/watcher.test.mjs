@@ -12,7 +12,7 @@ import { newGuard } from '../core/guard.mjs';
 import { acquireLock, readGuard, requestLive } from '../core/guard-store.mjs';
 import { guardNote } from '../core/format.mjs';
 import { startWatcher, watchOnce, watchOnceLocked } from '../watcher/watch.mjs';
-import { hcKeys, manualDriver, normaliseInspect, promptLineEmpty } from '../watcher/drivers.mjs';
+import { hcKeys, manualDriver, normaliseInspect, promptLineEmpty, tmuxDriver } from '../watcher/drivers.mjs';
 import { doctorText, findSession, guardCommand, nowCommand, statusText } from '../watcher/commands.mjs';
 
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
@@ -231,6 +231,31 @@ test('driver helpers: hc keys, defensive parsing and the empty-prompt check', ()
   assert.equal(promptLineEmpty('> half a sentence'), false);
   assert.equal(promptLineEmpty(''), undefined);
   assert.equal(manualDriver.typeLine('t1', '/clear'), false);
+});
+
+// R170 A13 (Fable c49 decision 3): `run` is a recording stand-in, so no tmux is started and these run on Windows too.
+function recordingTmux(answer) {
+  const calls = [];
+  const run = (program, args) => { calls.push([program, args]); return answer; };
+  return { calls, driver: tmuxDriver('tmux-not-here-a13', { run }) };
+}
+
+test('A13 a: the tmux driver types the text and its Enter in one tmux call', () => {
+  const { calls, driver } = recordingTmux('');
+  assert.equal(driver.typeLine('%3', '/clear'), true);
+  assert.deepEqual(calls, [['tmux-not-here-a13', ['send-keys', '-t', '%3', '-l', '/clear', ';', 'send-keys', '-t', '%3', 'Enter']]]);
+});
+
+test('A13 b: the tmux driver refuses a text tmux would read differently', () => {
+  const { calls, driver } = recordingTmux('');
+  for (const text of ['', 'x;', '-x', 7]) assert.equal(driver.typeLine('%3', text), false, JSON.stringify(text));
+  assert.deepEqual(calls, []);
+});
+
+test('A13 c: a failed tmux call is a refusal', () => {
+  const { calls, driver } = recordingTmux(undefined);
+  assert.equal(driver.typeLine('%3', '/clear'), false);
+  assert.equal(calls.length, 1);
 });
 
 test('commands: status, pause and resume, skip, now, dry runs and session names', (t) => {

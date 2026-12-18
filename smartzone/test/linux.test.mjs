@@ -76,10 +76,10 @@ test('Linux tmux driver: the whole cycle types /clear with send-keys -l and Ente
   w.verified(A, 0);
   assert.deepEqual(w.record(A).terminal, { driver: 'tmux', id: '%3' });
   assert.deepEqual(w.watch(35, { drivers }), [{ sessionId: A, decision: 'typed /clear' }]);
-  assert.deepEqual(typedLines(tmux.calls()), [['send-keys', '-t', '%3', '-l', '/clear'], ['send-keys', '-t', '%3', 'Enter']]);
+  assert.deepEqual(typedLines(tmux.calls()), [['send-keys', '-t', '%3', '-l', '/clear', ';', 'send-keys', '-t', '%3', 'Enter']]);
   assert.ok(tmux.calls().every((c) => c.includes('-t') && c[c.indexOf('-t') + 1] === '%3'), 'only the session\'s own pane');
   w.watch(40, { drivers });
-  assert.equal(typedLines(tmux.calls()).length, 2, 'never typed twice');
+  assert.equal(typedLines(tmux.calls()).length, 1, 'never typed twice');
 });
 
 test('Linux tmux driver refusals: a draft, a dead pane, another pane process, a refused send', { skip }, (t) => {

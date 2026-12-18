@@ -82,13 +82,13 @@ export function foregroundGroup(pid, readStat = (p) => readFileSync(`/proc/${p}/
   } catch { return undefined; }
 }
 
-export function tmuxDriver(program = 'tmux', { platform = process.platform, readStat } = {}) {
+export function tmuxDriver(program = 'tmux', { platform = process.platform, readStat, run = call } = {}) {
   return {
     name: 'tmux',
     inspect: (id) => {
       // Only Linux can say which process group is in front; elsewhere the pane is unreadable, so it stays manual.
       if (platform !== 'linux') return undefined;
-      const out = call(program, ['display-message', '-p', '-t', id, '#{pane_pid}\t#{pane_current_path}\t#{pane_dead}\t#{pane_current_command}']);
+      const out = run(program, ['display-message', '-p', '-t', id, '#{pane_pid}\t#{pane_current_path}\t#{pane_dead}\t#{pane_current_command}']);
       if (!out) return undefined;
       const [panePid, cwd, dead] = out.trim().split('\t');
       // The foreground pid is the terminal's foreground group, read from the pane's first process (m2). The watcher
@@ -96,11 +96,17 @@ export function tmuxDriver(program = 'tmux', { platform = process.platform, read
       const pid = foregroundGroup(intOf(panePid), readStat);
       if (!pid) return undefined;
       // tmux has no activity state, so the pane counts as idle only when the screen shows an empty prompt.
-      const idle = promptLineEmpty(call(program, ['capture-pane', '-p', '-t', id])) === true;
+      const idle = promptLineEmpty(run(program, ['capture-pane', '-p', '-t', id])) === true;
       return normaliseInspect({ pid, cwd, dead: dead === '1', state: idle ? 'idle' : 'working' });
     },
-    inputEmpty: (id) => promptLineEmpty(call(program, ['capture-pane', '-p', '-t', id])),
-    typeLine: (id, text) => call(program, ['send-keys', '-t', id, '-l', text]) !== undefined && call(program, ['send-keys', '-t', id, 'Enter']) !== undefined,
+    inputEmpty: (id) => promptLineEmpty(run(program, ['capture-pane', '-p', '-t', id])),
+    // The text and its Enter go to tmux as one command list in one process, so no second process start lies between
+    // them (R170 A13). A text tmux would read as a flag or as the end of a command is refused. A real tmux server was
+    // not part of the tests.
+    typeLine: (id, text) => {
+      if (typeof text !== 'string' || text === '' || text.endsWith(';') || text.startsWith('-')) return false;
+      return run(program, ['send-keys', '-t', id, '-l', text, ';', 'send-keys', '-t', id, 'Enter']) !== undefined;
+    },
   };
 }
 
