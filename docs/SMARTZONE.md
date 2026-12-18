@@ -240,6 +240,10 @@ two kinds of cost, both counted in normal messages: cold restarts, and re-readin
   when its prompt line is empty. A program Claude Code opens in the same terminal, such as an editor, is caught by
   the empty-prompt check, not the foreground check. Without a driver, SmartZone saves
   the handover and you type `/clear`.
+- **Do not type while a handover waits, in Auto:** when the status line says "handover saved: type /clear", the
+  watcher may type `/clear` at any moment. If you press a key in that terminal at the same moment, your key and
+  `/clear` can end up on one line, and that line is sent as it is. If no clear follows, after one minute the status
+  line says "handover failed: clear not confirmed". The handover is still saved: type `/clear` yourself.
 
 ## What has been tested
 
