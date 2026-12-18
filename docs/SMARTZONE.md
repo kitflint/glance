@@ -179,6 +179,15 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
   types no resume line there.
 - **When something cannot be confirmed:** if the watcher cannot confirm something, it types nothing, and the status
   line says "type /clear".
+- **No time limit on waiting:** a saved handover waits for `/clear` for as long as it takes. Until then the status
+  line says "handover saved: type /clear", and the Sessions strip shows the same words. In Auto the watcher types
+  `/clear` when it can. When the watcher is not running, nothing is typed for you: type `/clear` yourself, and if the
+  new session does not continue by itself, type "Continue from the handover." there.
+- **A resume line that could not be typed:** in Auto, if the new session has not started a turn by itself, the watcher
+  types "Continue from the handover." into it once, between three and fifteen minutes after the `/clear`. If it cannot
+  type safely at that moment (for example the terminal is busy, the session is paused or a usage limit is reached), it
+  types nothing and does not try again, and neither the status line nor the Sessions strip says so. Type "Continue
+  from the handover." yourself in the new session.
 - **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is
   held once with its re-caching cost. Pressing Enter again sends it.
 
