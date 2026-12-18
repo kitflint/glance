@@ -103,7 +103,7 @@ function readyToType(record, guard, check) {
 
 /**
  * One pass. Returns a log of { sessionId, decision, reason? } with no screen text and no paths.
- * `startTimeOf` and `drivers` are seams for tests; `f1Fixed` stays false until Joshua accepts GML-08.
+ * `startTimeOf` and `drivers` are seams for tests; `f1Fixed` stays false until the owner accepts GML-08.
  */
 export function watchOnce({ folder, drivers, now = Date.now(), dryRun = false, platform = process.platform, f1Fixed = false, startTimeOf = osStartTime }) {
   const log = [];

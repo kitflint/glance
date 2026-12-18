@@ -159,7 +159,7 @@ test('R05 a folder owned by another user is refused', { skip: skip || (process.g
 });
 
 test('R06 macOS: a case variant of the board folder is refused with the exact-case message', {
-  skip: 'SKIP: macOS is on hold (kept for when Joshua resumes macOS)',
+  skip: 'SKIP: macOS is on hold (kept for when the owner resumes macOS)',
 }, (t) => {
   const parent = sandbox(t, homedir());
   const board = join(parent, 'CaseBoard');

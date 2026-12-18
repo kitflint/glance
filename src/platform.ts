@@ -17,8 +17,8 @@ function glibcRuntime(): boolean {
 }
 
 /**
- * macOS is on hold (Joshua, 17 November 2026: v0.2.0 is Windows and Linux only). The macOS code paths stay in place,
- * but Glance refuses to start on a Mac until macOS is tested and resumed. Flip this only with Joshua's OK.
+ * macOS is on hold (the owner, 17 November 2026: v0.2.0 is Windows and Linux only). The macOS code paths stay in place,
+ * but Glance refuses to start on a Mac until macOS is tested and resumed. Flip this only with the owner's OK.
  */
 export const macOSOnHold = true;
 

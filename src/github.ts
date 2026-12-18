@@ -58,7 +58,7 @@ const hashPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 const apiVersion = '2026-03-10';
 const linuxVaultDeadline = 20_000;
 export const keyringLockedMessage = 'Unlock your keyring, then try again.';
-/** Linux with no Secret Service: GitHub sign-in is unavailable (R017 F2, Joshua's decision of 2 December 2026). */
+/** Linux with no Secret Service: GitHub sign-in is unavailable (R017 F2, the owner's decision of 2 December 2026). */
 export const noKeyringMessage = 'No desktop keyring can be reached from this session. GitHub sign-in on Linux needs one, such as GNOME '
   + 'Keyring or KWallet: open Glance from the desktop.';
 /** Linux cleanup where the desktop keyring could not be reached, for example over SSH (R017 F2). */
@@ -226,7 +226,7 @@ function storedBytes(bytes: number[] | null): Buffer | null {
   return Buffer.from(bytes);
 }
 /**
- * GML-10 Linux vault (R017 F2; Joshua's decision of 2 December 2026). Sign-in is kept only in Secret Service, the desktop
+ * GML-10 Linux vault (R017 F2; the owner's decision of 2 December 2026). Sign-in is kept only in Secret Service, the desktop
  * keyring; never in keyutils and never in a file. A keyutils copy lives in one login session's kernel keyring and cannot
  * be seen or deleted from another session, so cleanup could not honestly confirm it. With no desktop keyring, GitHub
  * sign-in is unavailable. Cleanup also deletes any copy an earlier build left in keyutils, where this session can see it.

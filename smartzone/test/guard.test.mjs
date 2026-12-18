@@ -309,7 +309,7 @@ test('R078 review: M8 is never typed once 15 minutes have passed since the clear
   assert.deepEqual(transition(g, { type: 'tick', at: s(30 + 3600) }, auto).actions.filter((a) => a.kind === 'typeM8'), []);
 });
 
-test('row 19 (Joshua, 8 December 2026, as Fable 5.2 recommended): resuming the old chat re-arms a DONE or RESUMED guard, and the pending resume line is dropped', () => {
+test('row 19 (the owner, 8 December 2026, as Fable 5.2 recommended): resuming the old chat re-arms a DONE or RESUMED guard, and the pending resume line is dropped', () => {
   const linked = { handoverId: hid, requestedAt: s(0), verifiedAt: s(10), blocks: 1, clearedAt: s(15), newSessionId: sid2 };
   for (const source of ['resume', 'startup']) {
     const done = transition(at('DONE', linked), { type: 'SessionStart', at: s(400), source }, auto);
