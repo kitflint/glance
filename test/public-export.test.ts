@@ -430,6 +430,26 @@ check('C2 d: marks right-to-left writing uses stay allowed; U+0007 stays refused
     { code: 'INVALID_INPUT', message: 'Expected text with a supported length and characters.', fields: ['labels.project'] });
 });
 
+// R170 C2 (Fable c48 decision 1): the page marks the field before sending, so its pattern is the server's.
+test('C2 e: the browser, the input check and the export check use the same label pattern', () => {
+  const literal = (path: string, start: string) => {
+    const text = readFileSync(new URL(path, import.meta.url), 'utf8');
+    assert.equal(text.split(start).length, 2, path + ': ' + start);
+    const from = text.indexOf(start);
+    const lines = text.slice(from, text.indexOf('\n}', from)).split('\n').filter((line) => line.includes('.test('));
+    assert.equal(lines.length, 1, path + ': one pattern test in ' + start);
+    const match = /\/\[[^\]\n]*\]\//.exec(lines[0]);
+    assert(match, path + ': a regular-expression literal in ' + start);
+    return match[0];
+  };
+  const page = literal('../web/app.js', 'function isPublicLabel(');
+  const input = literal('../src/board.ts', 'function publicLabel(');
+  const exported = literal('../src/public-export.ts', 'function label(');
+  assert.equal(page, input);
+  assert.equal(exported, input);
+  assert(input.includes('\\u202a-\\u202e') && input.includes('\\u2066-\\u2069'), input);
+});
+
 
 type Diagnostic = (message: string) => void;
 
