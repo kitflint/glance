@@ -39,7 +39,7 @@ npm start
 
 Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows, `~/.local/share/kitflint-glance/board` on Linux), makes it if it is missing, and opens your browser. Add `-- --no-open` to skip the browser.
 
-To keep a board somewhere else, pass `--root`. On Windows, use a local NTFS volume:
+To keep a board somewhere else, pass `--root`. On Windows, use a folder that already exists on a local NTFS volume:
 
 ~~~powershell
 npm start -- --root "$HOME/Boards/MyProject"

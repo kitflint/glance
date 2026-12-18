@@ -42,7 +42,7 @@ Developer-operated checks ran the foreground `npm start` workflow on a synthetic
 
 1. In the app directory, run `npm start`. With no folder given, Glance uses a private per-user board folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows; `$XDG_DATA_HOME/kitflint-glance/board`, or `~/.local/share/kitflint-glance/board`, on Linux) and makes it if it is missing; on Linux each new folder gets mode 0700 and must pass the folder rule below. To use your own board folder, pass its absolute path instead.
 
-   Windows. Keep the board folder inside your own user folder:
+   Windows. Create the board folder first and keep it inside your own user folder:
 
    ~~~powershell
    npm start -- --root "$HOME/Boards/MyProject"
