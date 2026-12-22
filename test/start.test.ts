@@ -288,10 +288,10 @@ test('U01 start on an unsupported board version prints the version reason and ch
   }
 });
 
-test('U01 start on a missing board folder prints the folder reason and creates nothing', { timeout: 30_000 }, async () => {
+test('U01 start on a missing board folder prints the missing-folder reason and creates nothing', { timeout: 30_000 }, async () => {
   const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-refusal-'));
   try {
-    assertRefused(await runMain(join(temp, 'missing'), temp), 'The selected board directory is unavailable or unwritable.');
+    assertRefused(await runMain(join(temp, 'missing'), temp), 'The selected board folder does not exist. Make the folder first, then start Glance again.');
     assert.deepEqual(readdirSync(temp), []);
   } finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

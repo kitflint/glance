@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { constants, realpathSync } from 'node:fs';
+import { constants, lstatSync, realpathSync } from 'node:fs';
 import { access, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -63,11 +63,12 @@ const failureStatus: Record<Failure['error']['code'], number> = {
   IO_NOT_COMMITTED: 500, IO_OUTCOME_UNKNOWN: 500, CLOSED: 503,
 };
 
-/** The three fixed start-up refusals of startHost; src/main.ts prints exactly these and no other error text. */
+/** The four fixed start-up refusals of startHost; src/main.ts prints exactly these and no other error text. */
 export const startRefusals = Object.freeze({
   busy: 'The selected board is busy. Try again when the other program has finished.',
   version: 'This Glance cannot open the selected board\'s version.',
   folder: 'The selected board directory is unavailable or unwritable.',
+  missing: 'The selected board folder does not exist. Make the folder first, then start Glance again.',
 });
 
 type Host = { origin: string; launchUrl: string; closedPromise: Promise<void>; stop: () => Promise<void> };
@@ -191,6 +192,12 @@ export async function startHost(root: string, options?: {
     await access(root, constants.W_OK);
   } catch {
     board.close();
+    // GML-U13: a folder that does not exist gets its own message; tested only here, after the failure.
+    if (startRefusal === undefined) {
+      try {
+        if (lstatSync(root, { throwIfNoEntry: false }) === undefined) startRefusal = startRefusals.missing;
+      } catch { /* The path cannot be examined: the folder message stands. */ }
+    }
     throw new Error(startRefusal ?? startRefusals.folder);
   }
 

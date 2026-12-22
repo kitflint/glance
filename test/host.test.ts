@@ -340,11 +340,22 @@ hostTest('start-up on an unsupported board version is refused with the version m
   assert.deepEqual(boardBytes(fixture.root), before);
 });
 
-hostTest('start-up on a missing board folder keeps the folder message and creates nothing', async (t, fixture) => {
+hostTest('start-up on a missing board folder is refused with the missing-folder message and creates nothing', async (t, fixture) => {
   const started = startHost(join(fixture.root, 'missing'));
   started.then((host) => host.stop(), () => {});
-  await assert.rejects(started, { message: 'The selected board directory is unavailable or unwritable.' });
+  await assert.rejects(started, { message: 'The selected board folder does not exist. Make the folder first, then start Glance again.' });
   assert.deepEqual(readdirSync(fixture.root), []);
+});
+
+hostTest('start-up on a selected path that is a file keeps the folder message and changes no byte', async (t, fixture) => {
+  const file = join(fixture.root, 'not-a-folder');
+  writeFileSync(file, 'synthetic file, not a board folder\n');
+  const before = readFileSync(file);
+  const started = startHost(file);
+  started.then((host) => host.stop(), () => {});
+  await assert.rejects(started, { message: 'The selected board directory is unavailable or unwritable.' });
+  assert.deepEqual(readdirSync(fixture.root), ['not-a-folder']);
+  assert.deepEqual(readFileSync(file), before);
 });
 
 hostTest('Quit with a partial change drains or closes the exact sockets without a commit', async (t, fixture) => {
