@@ -342,7 +342,10 @@ try {
 
   stage = 'failed freshness read blocks confirmation';
   pack = await preparePreview();
-  const unavailable = (route) => route.abort('failed');
+  const unavailable = (route) => {
+    if (route.request().headers()['x-glance-check']) return route.fallback(); // GML-S19, R311: a background read is not the click's fresh read
+    return route.abort('failed');
+  };
   await page.route(boardUrl, unavailable);
   try {
     const before = freshReads;
@@ -359,6 +362,7 @@ try {
   pack = await preparePreview();
   await confirmPreview();
   const malformed = async (route) => {
+    if (route.request().headers()['x-glance-check']) return route.fallback(); // GML-S19, R311: one still in route.fetch at unroute failed at fulfill
     const actual = await route.fetch({ timeout: 5000 });
     const fresh = await actual.json();
     assert.equal(fresh.version, pack.version);
