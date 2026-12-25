@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempState, tmpdir } from './helpers.mjs';
 import { acquireLock } from '../core/guard-store.mjs';
@@ -110,4 +110,19 @@ test('R076: the watcher records its start key on Linux only', async () => {
   assert.equal(linux.startKeyOf(42), 'proc:42');
   assert.deepEqual(watcherLockOptions('win32'), { maxAgeMs: Infinity });
   assert.deepEqual(watcherLockOptions('darwin'), { maxAgeMs: Infinity });
+});
+
+test('GML-S09 day one finding: taking over a stale lock leaves the new lock and no .stale. file', (t) => {
+  const { dir } = tempState(t);
+  const locks = () => readdirSync(dir).filter((n) => n.includes('.lock'));
+  // A lock whose holder is gone, and an empty one older than 2 s.
+  for (const [content, opts] of [[JSON.stringify({ pid: 4242, startedAt: null, token: 'dead' }), { isGone: () => true }], ['', { isGone: alive, now: () => Date.now() + 3000 }]]) {
+    writeFileSync(join(dir, 'g.lock'), content, { mode: 0o600 });
+    const release = acquireLock(dir, 'g.lock', opts);
+    assert.equal(typeof release, 'function');
+    assert.deepEqual(locks(), ['g.lock']);
+    assert.equal(JSON.parse(readFileSync(join(dir, 'g.lock'), 'utf8')).pid, process.pid, 'the new lock is ours');
+    release();
+    assert.deepEqual(locks(), []);
+  }
 });

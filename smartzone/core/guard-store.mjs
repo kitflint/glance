@@ -18,8 +18,8 @@ function gone(pid) {
 }
 
 /**
- * Takes `<dir>/<name>` exclusively with { pid, startedAt, token }. A stale lock is renamed to a unique name and a
- * fresh lock is created exclusively; whoever fails backs off. Stale means: its pid is gone, a different start time
+ * Takes `<dir>/<name>` exclusively with { pid, startedAt, token }. A stale lock is renamed to a unique name and removed,
+ * and a fresh lock is created exclusively; whoever fails backs off. Stale means: its pid is gone, a different start time
  * for the same pid, older than `maxAgeMs` (a holder killed after its pid was reused), or empty and older than 2 s (an
  * owner still writing it is never taken). Release removes the file only while it still holds our token, so it never
  * deletes another owner's lock (branch review core 2 and 3). Returns a release function, or undefined when the lock is
@@ -55,6 +55,8 @@ export function acquireLock(dir, name, { pid = process.pid, startedAt = null, is
     try { renameSync(moved, path); } catch { /* it keeps no file; the age rule clears it later */ }
     return undefined;
   }
+  // What we moved is the stale lock itself, so it is removed; a failed removal only leaves the file behind (GML-S09).
+  try { rmSync(moved, { force: true }); } catch { /* harmless: nothing reads it */ }
   try { return create(); } catch { return undefined; }
 }
 
