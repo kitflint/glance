@@ -23,6 +23,7 @@ export function readUserSettings(stateFolderPath) {
     largeSessionTokens: isCount(usable.largeSessionTokens) ? usable.largeSessionTokens : 100000,
     notices: usable.notices === true,
     showDollars: usable.showDollars === true,
+    preCompactNote: usable.preCompactNote === true, // M6 on PreCompact: off unless the person sets the JSON value true
     // A handover path the person sets for a project root is trusted (7.1); keys are canonical project roots.
     handoverPaths: usable.handoverPaths && typeof usable.handoverPaths === 'object' ? usable.handoverPaths : {},
   };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SmartZone's one hook command for Claude Code (GML-S06). It reads the hook input as UTF-8 bytes (at most 1 MB),
-// handles it and prints at most one JSON object. It always exits 0 and never uses exit code 2, so a SmartZone fault
-// can never block a turn; a 1.8-second guard ends it inside Claude Code's two-second budget.
+// handles it and prints at most one JSON object, or M6 as plain text. It always exits 0 and never uses exit code 2, so
+// a SmartZone fault can never block a turn; a 1.8-second guard ends it inside Claude Code's two-second budget.
 import { handleHook } from '../hooks/handle.mjs';
 
 const limit = 1024 * 1024;
@@ -17,7 +17,8 @@ process.stdin.on('end', () => {
     if (size > limit) process.exit(0);
     const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
     const output = handleHook(JSON.parse(text));
-    if (output && Object.keys(output).length) process.stdout.write(JSON.stringify(output) + '\n');
+    if (typeof output === 'string') process.stdout.write(output);
+    else if (output && Object.keys(output).length) process.stdout.write(JSON.stringify(output) + '\n');
   } catch {
     // A hook must never fail a turn: no output, exit 0.
   }

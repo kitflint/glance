@@ -16,7 +16,7 @@ import {
 import { defaultHeadings, verifyHandover } from '../core/verify.mjs';
 import { handoverPathFor } from '../core/handover-path.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { M1, M10, M2, M3, M4, M5 } from '../core/messages.mjs';
+import { M1, M10, M2, M3, M4, M5, M6 } from '../core/messages.mjs';
 import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
 
@@ -59,8 +59,9 @@ const sessionFiles = (dir) => {
 };
 
 /**
- * Handles one hook input. Returns the JSON object to print, or {} for no output. `now` is an ISO time; `git` replaces
- * the git call in tests. Errors are the caller's to swallow: a hook must never fail a turn.
+ * Handles one hook input. Returns the JSON object to print, a string to print as plain text (M6 only), or {} for no
+ * output. `now` is an ISO time; `git` replaces the git call in tests. Errors are the caller's to swallow: a hook must
+ * never fail a turn.
  */
 export function handleHook(input, { env = process.env, now = new Date().toISOString(), git = gitStatusLines, platform = process.platform } = {}) {
   const kind = input?.hook_event_name;
@@ -87,7 +88,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
     handoverAt: record.lines?.handoverAt?.value, overdueAt: record.lines?.overdueAt?.value,
     requestLive: live, requestAt: live ? readJsonPrivate(join(folder, 'requests', `${sid}.json`), 1024)?.at : undefined, newId: () => randomBytes(16).toString('hex'),
   };
-  const out = { block: undefined, context: [] };
+  const out = { block: undefined, context: [], text: undefined };
   const requiredHeadings = project.requiredHeadings ?? defaultHeadings;
 
   const perform = (sessionId, actions) => {
@@ -98,7 +99,9 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
       else if (a.kind === 'inject' && a.message === 'M4') out.context.push(M4({ path: path.rel, oldSessionId: a.oldSessionId }));
       else if (a.kind === 'addContext' && a.message === 'M5') out.context.push(M5());
       else if (a.kind === 'addContext' && a.message === 'M10') out.context.push(M10());
-      // addInstruction (M6 on PreCompact) stays off until a live session confirms PreCompact output (open point).
+      // M6 goes out only with the person's setting preCompactNote, off by default: no live session has confirmed it yet.
+      // Claude Code uses a PreCompact hook's plain stdout as instructions for the summary (its hooks page, 26 December 2026).
+      else if (a.kind === 'addInstruction' && a.message === 'M6' && user.preCompactNote) out.text = M6({ path: path.rel });
       // show: the strip and the status line read the guard file. typeClear, typeM8: the watcher only. The claim, request
       // and ended-record side effects are done by applyEvent itself (GML-S18).
     }
@@ -159,6 +162,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   }
 
   if (out.block) return { decision: 'block', reason: out.block };
+  if (out.text && kind === 'PreCompact') return out.text;
   if (out.context.length && (kind === 'SessionStart' || kind === 'PostToolUse')) {
     return { hookSpecificOutput: { hookEventName: kind, additionalContext: out.context.join('\n\n') } };
   }

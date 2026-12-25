@@ -11,7 +11,7 @@ import { fixtures, tempState } from './helpers.mjs';
 import { handleHook } from '../hooks/handle.mjs';
 import { ingest } from '../core/ingest.mjs';
 import { readGuard, writeRequest } from '../core/guard-store.mjs';
-import { M10 } from '../core/messages.mjs';
+import { M10, M6 } from '../core/messages.mjs';
 import { nowCommand, statusText } from '../watcher/commands.mjs';
 import { requestHandover, sessionsView } from '../ui/view.mjs';
 import { writeJsonAtomic } from '../core/atomic.mjs';
@@ -374,4 +374,52 @@ test('GML-S09 finding b: a tool call of a session past the line with a live requ
   assert.deepEqual(tool(5), {}, 'once per request');
   assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 6).decision, 'block', 'M1 follows at the end of the turn');
   assert.deepEqual(triggers(s), ['M10 sent', 'request file', 'M1 sent']);
+});
+
+// M6 on PreCompact (GML-S09 line 6): only with the personal setting preCompactNote, and as plain text, which Claude Code
+// uses as instructions for the summary. Every value but the JSON value true leaves it off.
+const withNote = (s, preCompactNote) => writeJsonAtomic(s.dir, 'user.json', { schema: 1, level: 'handover', preCompactNote });
+const compact = (s, trigger, at) => hook(s, s.env, { session_id: A, hook_event_name: 'PreCompact', trigger, custom_instructions: null }, at);
+
+test('GML-S09 M6: with preCompactNote on, PreCompact gives back M6 as plain text with the project\'s handover path, auto and manual', (t) => {
+  const s = setup(t, { project: { schema: 1, handoverPath: 'docs/HANDOVER.md' } });
+  statusLine(s, A, 0);
+  withNote(s, true);
+  const words = 'Keep in the summary: the handover file path docs/HANDOVER.md, the current task and its next step.';
+  assert.equal(M6({ path: 'docs/HANDOVER.md' }), words);
+  assert.equal(compact(s, 'auto', 1), words);
+  assert.equal(compact(s, 'manual', 2), words);
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'PostCompact', trigger: 'manual' }, 3), {}, 'no other event gives it');
+});
+
+test('GML-S09 M6: the hook command prints exactly M6 with the setting on, and nothing with it off', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  const bin = join(import.meta.dirname, '..', 'bin', 'hook.mjs');
+  const secret = 'SECRET-SESSION-TEXT';
+  const run = () => spawnSync(process.execPath, [bin], { input: JSON.stringify({ session_id: A, cwd: s.root, hook_event_name: 'PreCompact', trigger: 'manual', custom_instructions: secret }), env: { ...process.env, ...s.env }, encoding: 'utf8' });
+  const off = run();
+  assert.deepEqual([off.status, off.stdout, off.stderr], [0, '', '']);
+  withNote(s, true);
+  const on = run();
+  assert.deepEqual([on.status, on.stdout, on.stderr], [0, M6({ path: 'HANDOVER.md' }), '']);
+  for (const hidden of [s.dir, s.root, secret, 'SmartZone\\', A]) assert.equal(on.stdout.includes(hidden), false, 'no state folder, project folder, session text or id');
+});
+
+test('GML-S09 M6: with preCompactNote on and a refused handover path, PreCompact gives back nothing', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  withNote(s, true);
+  writeFileSync(join(s.root, 'HANDOVER.md'), '# My own notes\n');
+  assert.deepEqual(compact(s, 'auto', 1), {});
+  assert.deepEqual(compact(s, 'manual', 2), {});
+});
+
+test('GML-S09 M6: a preCompactNote that is not the JSON value true leaves it off', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  for (const value of [undefined, false, null, 'true', 1, {}, [true]]) {
+    withNote(s, value);
+    assert.deepEqual(compact(s, 'auto', 1), {}, JSON.stringify(value));
+  }
 });
