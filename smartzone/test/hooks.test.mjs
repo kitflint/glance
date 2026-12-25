@@ -11,6 +11,7 @@ import { fixtures, tempState } from './helpers.mjs';
 import { handleHook } from '../hooks/handle.mjs';
 import { ingest } from '../core/ingest.mjs';
 import { readGuard, writeRequest } from '../core/guard-store.mjs';
+import { M10 } from '../core/messages.mjs';
 import { nowCommand, statusText } from '../watcher/commands.mjs';
 import { requestHandover, sessionsView } from '../ui/view.mjs';
 import { writeJsonAtomic } from '../core/atomic.mjs';
@@ -360,4 +361,17 @@ test('GML-S09 finding c: the quick turn leaves the status line\'s cache times an
   assert.equal(after.reading.source, 'log');
   assert.equal(cache.lastRequestAt, new Date(Math.floor(base / 1000) * 1000).toISOString());
   for (const field of ['lastRequestAt', 'expiresAt', 'coldReason', 'exactFrom']) assert.equal(after.cache[field], cache[field], field);
+});
+
+test('GML-S09 finding b: a tool call of a session past the line with a live request returns M10 once, and helpers get nothing', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  const tool = (at, over = {}) => hook(s, s.env, { session_id: A, hook_event_name: 'PostToolUse', tool_name: 'Bash', ...over }, at);
+  assert.deepEqual(tool(1), {}, 'no request');
+  assert.equal(nowCommand(s.dir, A, { now: base + 2000 }).ok, true);
+  assert.deepEqual(tool(3, { agent_id: 'a1' }), {}, 'helpers are skipped');
+  assert.deepEqual(tool(4), { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: M10() } });
+  assert.deepEqual(tool(5), {}, 'once per request');
+  assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 6).decision, 'block', 'M1 follows at the end of the turn');
+  assert.deepEqual(triggers(s), ['M10 sent', 'request file', 'M1 sent']);
 });

@@ -45,6 +45,11 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
   is verified for that session.
   - In `ask`, nothing blocks on its own. The status line and the strip say **Hand over**, and you run `smartzone now <session>`.
     While a large session is Cooling, the strip also offers **Save cheap handover now**.
+- **Long turns.** SmartZone checks the lines at the end of a turn, so one long turn can run past them.
+  - Once you have asked for a handover and the session is past its handover line, SmartZone adds one note after the
+    session's next tool call and asks it to end the turn. The handover is then asked for as usual. The note never blocks
+    anything, and without a request from you it is not sent.
+  - Shorter tasks keep a large session inside its lines.
 - **Turning Auto on.** `install` sets Read or Handover only. For Auto, set `"level": "auto"` and
   `"autoProjects": ["<the project's real path>"]` in `user.json` in the state folder, then run `smartzone watch`. The
   path must match the folder exactly as the system resolves it.

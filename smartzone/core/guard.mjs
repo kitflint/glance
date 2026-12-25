@@ -56,6 +56,7 @@ export function newGuard(sessionId) {
     lastTurnAt: null, blocks: 0, m5Sent: false, m8SentAt: null, m8StallShown: false, clearTypedFor: null,
     claudePid: null, newSessionId: null, newSessionTurnAt: null, unverified: false, failedReason: null,
     pausedFrom: null, pauseUntil: null, pauseReason: null, skipped: false, lastStopFailureAt: null,
+    askedAt: null, m10For: null, // the person's request under way (its own time), and the last request M10 was sent for
   };
 }
 
@@ -63,6 +64,7 @@ function resetHandover(g) {
   Object.assign(g, {
     handoverId: null, requestedAt: null, verifiedAt: null, clearSentAt: null, clearedAt: null, endedAt: null, blocks: 0,
     m8SentAt: null, m8StallShown: false, newSessionId: null, newSessionTurnAt: null, unverified: false, failedReason: null,
+    askedAt: null, // m10For stays: it names one request by its time, so a later request is noted again
   });
   delete g.waitReason; // a later request names its reason again
 }
@@ -89,10 +91,21 @@ function waitReasonOf(event, tokens) {
   return emptyList(event.sessionCrons) ? undefined : waitReasons[3];
 }
 
+/**
+ * The person's own request (its time) that the session has not been told of yet, or undefined: a live request file while
+ * ARMED, or one already taken up that waits under row 6. An automatic ask at the line (row 2) is not one.
+ */
+function openRequest(g, ctx) {
+  const live = ctx.requestLive && typeof ctx.requestAt === 'number' ? ctx.requestAt : undefined;
+  if (g.state === 'ARMED') return live;
+  return g.state === 'REQUESTED' && g.blocks === 0 ? g.askedAt ?? live : undefined;
+}
+
 const before = (a, b) => (a ?? -Infinity) < (b ?? -Infinity);
 
 /**
- * ctx: { mode: 'off'|'ask'|'auto', tokens, handoverAt, overdueAt, requestLive, newId(), verification }.
+ * ctx: { mode: 'off'|'ask'|'auto', tokens, handoverAt, overdueAt, requestLive, requestAt, newId(), verification }.
+ * `requestAt` is the live request's own time (ms).
  * `verification` is { ok } or { ok: false, check, missing? } or { wait: true } and is needed only when needsVerification().
  * Returns { guard, actions, journal } with a new guard object; the input is never changed.
  */
@@ -182,7 +195,7 @@ export function transition(guard, event, ctx = {}) {
       }
       if (g.state === 'ARMED') {
         if (event.stopHookActive) break; // row 1
-        if (ctx.requestLive) { go('REQUESTED', 'request file'); actions.push({ kind: 'consumeRequest' }); } // row 4
+        if (ctx.requestLive) { go('REQUESTED', 'request file'); g.askedAt = ctx.requestAt ?? null; actions.push({ kind: 'consumeRequest' }); } // row 4
         else if (ctx.mode === 'auto' && typeof ctx.tokens === 'number' && ctx.tokens >= ctx.handoverAt && !g.skipped) go('REQUESTED', 'handover line'); // row 2
         else break; // row 3: in ask, no block on its own
       }
@@ -284,15 +297,24 @@ export function transition(guard, event, ctx = {}) {
 
     case 'PreCompact': actions.push({ kind: 'addInstruction', message: 'M6' }); break; // row 21
     case 'PostCompact': // row 22
+      g.m5Sent = false; // the session starts small again, so M5 may come once more (row 25)
       if (g.state === 'REQUESTED') { go('ARMED', 'compacted'); resetHandover(g); }
       break;
     case 'StopFailure': g.lastStopFailureAt = at; break; // row 23
-    case 'PostToolUse': // row 25
-      if (typeof ctx.tokens === 'number' && typeof ctx.overdueAt === 'number' && ctx.tokens >= ctx.overdueAt && !g.m5Sent) {
+    case 'PostToolUse': { // row 25, then row 28: one note inside the turn, M5 first; neither ever blocks
+      const asked = openRequest(g, ctx);
+      const past = (line) => typeof ctx.tokens === 'number' && typeof line === 'number' && ctx.tokens >= line;
+      if (past(ctx.overdueAt) && !g.m5Sent) {
         g.m5Sent = true;
+        if (asked !== undefined) g.m10For = asked; // M5 already asks for the end of the turn
         actions.push({ kind: 'addContext', message: 'M5' });
+      } else if (asked !== undefined && g.m10For !== asked && past(ctx.handoverAt)) {
+        g.m10For = asked;
+        journal.push({ at, from: g.state, to: g.state, trigger: 'M10 sent', handoverId: g.handoverId });
+        actions.push({ kind: 'addContext', message: 'M10' });
       }
       break;
+    }
 
     case 'tick':
       if (g.state === 'CLEAR_SENT' && at - g.clearSentAt >= clearConfirmMs) fail('clear not confirmed'); // row 13

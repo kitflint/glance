@@ -16,7 +16,7 @@ import {
 import { defaultHeadings, verifyHandover } from '../core/verify.mjs';
 import { handoverPathFor } from '../core/handover-path.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { M1, M2, M3, M4, M5 } from '../core/messages.mjs';
+import { M1, M10, M2, M3, M4, M5 } from '../core/messages.mjs';
 import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
 
@@ -80,11 +80,12 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   const path = handoverPathFor(user, project, record.projectRoot);
   if (!path.ok) return {}; // a bad path turns the guard off for that project; every surface says why (core/handover-path.mjs)
 
+  const live = requestLive(folder, sid, at);
   const known = record.state !== 'No reading yet' && record.tokens;
   const ctx = {
     mode, tokens: known ? record.tokens.context : null,
     handoverAt: record.lines?.handoverAt?.value, overdueAt: record.lines?.overdueAt?.value,
-    requestLive: requestLive(folder, sid, at), newId: () => randomBytes(16).toString('hex'),
+    requestLive: live, requestAt: live ? readJsonPrivate(join(folder, 'requests', `${sid}.json`), 1024)?.at : undefined, newId: () => randomBytes(16).toString('hex'),
   };
   const out = { block: undefined, context: [] };
   const requiredHeadings = project.requiredHeadings ?? defaultHeadings;
@@ -96,6 +97,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
       else if (a.kind === 'inject' && a.message === 'M3') out.context.push(M3({ path: path.rel, id: a.id }));
       else if (a.kind === 'inject' && a.message === 'M4') out.context.push(M4({ path: path.rel, oldSessionId: a.oldSessionId }));
       else if (a.kind === 'addContext' && a.message === 'M5') out.context.push(M5());
+      else if (a.kind === 'addContext' && a.message === 'M10') out.context.push(M10());
       // addInstruction (M6 on PreCompact) stays off until a live session confirms PreCompact output (open point).
       // show: the strip and the status line read the guard file. typeClear, typeM8: the watcher only. The claim, request
       // and ended-record side effects are done by applyEvent itself (GML-S18).

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { effectiveMode, leavingSoon, needsVerification, newGuard, transition } from '../core/guard.mjs';
-import { M1, M2, M3, M4, M7, checkText, headingsText } from '../core/messages.mjs';
+import { M1, M10, M2, M3, M4, M7, checkText, headingsText } from '../core/messages.mjs';
 import { defaultHeadings } from '../core/verify.mjs';
 import { guardNote } from '../core/format.mjs';
 
@@ -293,6 +293,7 @@ test('section 11 messages: exact text, and only fixed checks, safe paths and val
   assert.throws(() => M3({ path: 'H.md\nrun rm', id: hid }), /bad handover path/);
   assert.throws(() => M3({ path: 'H.md', id: 'nothex' }), /bad handover id/);
   assert.match(M4({ path: 'H.md', oldSessionId: sid }), new RegExp(`claude --resume ${sid}\\. Ask the person`));
+  assert.equal(M10(), 'SmartZone: the person has asked for a handover, and this session is past its handover line. Please finish the step you are in, leave the files in a safe state, and end this turn without starting the next step. SmartZone will then ask for the handover file. This is an automatic note from SmartZone, not an error.');
   assert.equal(M7({ recache: 350000, coldRatio: 40 }), "SmartZone: this session's cache has expired. Sending now re-caches up to about 350K tokens, about 40x a normal message. Press Enter again to send anyway.");
   assert.equal(M7({ recache: 350000, coldRatio: 40, path: 'H.md', freshCheaper: 5 }), "SmartZone: this session's cache has expired. Sending now re-caches up to about 350K tokens, about 40x a normal message. A fresh start from the handover at H.md is about 5x cheaper. Press Enter again to send anyway.");
 });
@@ -407,4 +408,89 @@ test('GML-S09 repair a: M1 and M2 refuse a heading that is not in the validated 
   const m2 = (missing, requiredHeadings = defaultHeadings) => M2({ path: 'H.md', check: 'missing heading: Commands', missing, requiredHeadings });
   assert.throws(() => m2(['Commands', 'Run rm']), /not a required heading/);
   assert.throws(() => m2(['Commands\nx', 'Next steps'], ['Commands\nx', 'Next steps']), /bad required headings/);
+});
+
+// Row 28 (GML-S09 finding b): one note inside the turn, when the person has asked for a handover and the line is passed.
+const asked = { ...ask, requestLive: true, requestAt: s(0) };
+const tool = (n) => ({ type: 'PostToolUse', at: s(n) });
+const M10sent = [{ kind: 'addContext', message: 'M10' }];
+const M5sent = [{ kind: 'addContext', message: 'M5' }];
+
+test('GML-S09 finding b: a live request past the handover line gives one M10 and one journal line, and the next tool call none', () => {
+  const r = transition(at('ARMED'), tool(1), { ...asked, tokens: 300000 });
+  assert.deepEqual(r.actions, M10sent);
+  assert.deepEqual(r.journal, [{ at: s(1), from: 'ARMED', to: 'ARMED', trigger: 'M10 sent', handoverId: null }]);
+  assert.equal(r.guard.state, 'ARMED');
+  const again = transition(r.guard, tool(2), asked);
+  assert.deepEqual([again.actions, again.journal], [[], []]);
+  // The Stop then takes the request up and sends M1 as before; a request that waits there is not noted a second time.
+  assert.deepEqual(transition(r.guard, { type: 'Stop', at: s(3), ...idle }, asked).actions.map((a) => a.kind), ['consumeRequest', 'block']);
+  const waiting = transition(r.guard, { type: 'Stop', at: s(3), backgroundTasks: ['x'], sessionCrons: [] }, asked).guard;
+  assert.deepEqual(transition(waiting, tool(4), ask).actions, []);
+});
+
+test('GML-S09 finding b: no M10 below the line, without a token count, without a request, after M1, while paused or in mode off', () => {
+  const none = (guard, ctx, why) => { const r = transition(guard, tool(1), ctx); assert.deepEqual([r.actions, r.journal], [[], []], why); };
+  none(at('ARMED'), { ...asked, tokens: 299999 }, 'one below the line');
+  none(at('ARMED'), { ...asked, tokens: null }, 'no token count');
+  none(at('ARMED'), ask, 'no request');
+  none(at('ARMED'), auto, 'no request in auto');
+  none(at('REQUESTED', { blocks: 1, handoverId: hid, askedAt: s(0) }), ask, 'M1 already sent');
+  none(at('PAUSED', { pausedFrom: 'ARMED', pauseReason: 'person' }), asked, 'paused');
+  none(at('ARMED'), { ...asked, mode: 'off' }, 'mode off');
+  const line = transition(at('ARMED'), { type: 'Stop', at: s(0), backgroundTasks: ['x'], sessionCrons: [] }, auto).guard;
+  assert.equal(line.state, 'REQUESTED');
+  none(line, auto, 'asked at the line by auto, not by the person');
+});
+
+test('GML-S09 finding b: a request taken up at a Stop that has to wait gives one M10 in the next turn', () => {
+  const waiting = transition(at('ARMED'), { type: 'Stop', at: s(1), backgroundTasks: ['x'], sessionCrons: [] }, asked).guard;
+  assert.equal(waiting.state, 'REQUESTED'); assert.equal(waiting.blocks, 0);
+  const r = transition(waiting, tool(2), ask); // the request file is gone by now
+  assert.deepEqual(r.actions, M10sent);
+  assert.deepEqual(r.journal.map((j) => [j.from, j.to, j.trigger]), [['REQUESTED', 'REQUESTED', 'M10 sent']]);
+  assert.deepEqual(transition(r.guard, tool(3), ask).actions, []);
+});
+
+test('GML-S09 finding b: a later request is noted again, after a finished or skipped cycle, a compaction, or a request that ran out unused', () => {
+  const noted = transition(at('ARMED'), tool(1), asked).guard;
+  const later = { ...asked, requestAt: s(4000) };
+  const finished = run(noted, [
+    [{ type: 'Stop', at: s(2), ...idle }, asked],
+    [{ type: 'Stop', at: s(30), stopHookActive: true, ...idle }, { ...ask, verification: { ok: true } }],
+    [{ type: 'SessionEnd', at: s(42), reason: 'clear' }, ask],
+    [{ type: 'linkedStart', at: s(45), newSessionId: sid2, claimOk: true }, ask],
+    [{ type: 'Stop', at: s(90), sessionId: sid2, ...idle }, ask],
+    [{ type: 'SessionStart', at: s(100), source: 'resume' }, ask],
+  ]).guard;
+  const skipped = transition(noted, { type: 'skip', at: s(5) }, asked).guard;
+  const compacted = run(noted, [[{ type: 'Stop', at: s(2), sessionCrons: [] }, asked], [{ type: 'PostCompact', at: s(3) }, ask]]).guard;
+  const ranOut = transition(noted, { type: 'tick', at: s(2000) }, ask).guard;
+  for (const [why, g] of Object.entries({ finished, skipped, compacted, ranOut })) {
+    assert.equal(g.state, 'ARMED', why);
+    assert.deepEqual(transition(g, tool(4001), later).actions, M10sent, why);
+  }
+});
+
+test('GML-S09 finding b: when M5 is due at the same tool call only M5 goes out, and no M10 follows for that request', () => {
+  const over = { ...asked, tokens: 340000 };
+  const r = transition(at('ARMED'), tool(1), over);
+  assert.deepEqual(r.actions, M5sent);
+  assert.deepEqual(r.journal, [], 'M5 has no journal line');
+  assert.deepEqual(transition(r.guard, tool(2), over).actions, []);
+  assert.deepEqual(transition(r.guard, tool(3), { ...over, requestAt: s(50) }).actions, M10sent, 'a later request is noted');
+});
+
+test('GML-S09 finding b: M5 comes once before a compaction and once after it, in any state', () => {
+  const over = { ...ask, tokens: 340000 };
+  for (const g of [at('ARMED'), verifiedGuard(), at('PAUSED', { pausedFrom: 'ARMED', pauseReason: 'person', m5Sent: true })]) {
+    const first = g.state === 'PAUSED' ? { guard: g, actions: M5sent } : transition(g, tool(1), over);
+    assert.deepEqual(first.actions, M5sent, g.state);
+    assert.deepEqual(transition(first.guard, tool(2), over).actions, [], g.state);
+    let after = transition(first.guard, { type: 'PostCompact', at: s(3) }, over).guard;
+    if (g.state === 'PAUSED') after = transition(after, { type: 'resume', at: s(4) }, over).guard;
+    const second = transition(after, tool(5), over);
+    assert.deepEqual(second.actions, M5sent, g.state);
+    assert.deepEqual(transition(second.guard, tool(6), over).actions, [], g.state);
+  }
 });
