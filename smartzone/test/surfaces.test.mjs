@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
 import { present } from '../core/format.mjs';
+import { isStale } from '../core/record.mjs';
 import { meterText, jsonText } from '../bin/smartzone.mjs';
 import { tempState, tmpdir } from './helpers.mjs';
 import { install, uninstall } from '../hooks/install.mjs';
@@ -237,6 +238,19 @@ test('a stale reading is shown as No reading yet with its age', (t) => {
   const r = ingest('Stop', { session_id: sid, cwd: dir }, { env, now: at(2) });
   assert.equal(r.record.state, 'No reading yet');
   assert.match(present(r.record, { now: base + 5 * 60000 }).text, /No reading yet \(last reading 5 min old\)/);
+});
+
+test('GML-S09 finding c: isStale takes a log reading by its own line time, and a status-line reading by the last request', () => {
+  const at = (n) => new Date(Date.UTC(2026, 11, 25) + n * 1000).toISOString();
+  const stale = ({ source, line, stop = 13, known = true }) => isStale({
+    tokens: { context: 320000 }, reading: { known, source, at: at(line) }, cache: { lastRequestAt: at(0) }, events: { lastPromptAt: at(10), lastStopAt: at(stop) },
+  });
+  assert.equal(stale({ source: 'log', line: 12 }), false, 'log line after the prompt');
+  assert.equal(stale({ source: 'log', line: 10 }), false, 'log line at the prompt');
+  assert.equal(stale({ source: 'log', line: 8 }), true, 'log line before the prompt');
+  assert.equal(stale({ source: 'log', line: 12, known: false }), true, 'an unknown reading is judged as before');
+  assert.equal(stale({ source: 'statusline', line: 12 }), true, 'a status-line reading goes by cache.lastRequestAt');
+  assert.equal(stale({ source: 'statusline', line: 0, stop: 5 }), false, 'no Stop after the prompt');
 });
 
 test('a stale reading dated a little in the future shows 0 min old, never a negative age', (t) => {

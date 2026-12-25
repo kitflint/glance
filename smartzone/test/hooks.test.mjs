@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
 import { fixtures, tempState } from './helpers.mjs';
@@ -327,18 +327,37 @@ test('GML-S09 repair c: through the hooks, a waiting request shows its reason on
   assert.equal(statusText(s.dir).includes('waiting'), false);
 });
 
-test('GML-S09 finding c: a quick turn without a tool ends before its token count is known; the reading after it lets M1 go', (t) => {
+/** A quick turn without a tool: status line at 0 (300K), prompt at 10, the log's newest reply line (320K) at `reply`, Stop at 13. */
+function quickTurn(t, reply) {
   const s = setup(t);
-  const log = join(s.root, 'none.jsonl');
-  const reply = (at) => writeFileSync(log, JSON.stringify({ type: 'assistant', timestamp: iso(at), message: { model: 'claude-opus-5-5', usage: { input_tokens: 2, cache_creation_input_tokens: 250, cache_read_input_tokens: 319748 } } }) + '\n');
-  statusLine(s, A, 0);
+  statusLine(s, A, 0, 300000);
   writeRequest(s.dir, A, base);
   hook(s, s.env, { session_id: A, hook_event_name: 'UserPromptSubmit' }, 10);
-  reply(12); // this turn's only reply is in the log, but within 120 s of the last status-line request
-  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 13), {});
+  const cache = recordIn(s).cache;
+  writeFileSync(join(s.root, 'none.jsonl'), JSON.stringify({ type: 'assistant', timestamp: iso(reply), message: { model: 'claude-opus-5-5', usage: { input_tokens: 2, cache_creation_input_tokens: 250, cache_read_input_tokens: 319748 } } }) + '\n');
+  return { s, cache, out: hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 13) };
+}
+const recordIn = (s) => JSON.parse(readFileSync(join(s.dir, 'sessions', `${A}.json`), 'utf8'));
+const triggers = (s) => readdirSync(join(s.dir, 'journal')).flatMap((n) => readFileSync(join(s.dir, 'journal', n), 'utf8').trim().split('\n')).map((l) => JSON.parse(l).trigger);
+
+test('GML-S09 finding c: a quick turn without a tool counts its own reply in the log as its reading, so M1 goes at its Stop', (t) => {
+  const { s, out } = quickTurn(t, 12);
+  assert.equal(out.decision, 'block');
+  assert.match(out.reason, /^SmartZone: this session has 320K tokens in context, /, 'the log line\'s count, not the status line\'s 300K');
+  assert.deepEqual(triggers(s), ['request file', 'M1 sent'], 'no waiting line');
+  assert.equal(tileOf(s, A, 14).state, 'Hand over', 'the strip shows the reading at once');
+});
+
+test('GML-S09 finding c: a log whose newest reply is older than the prompt is not this turn\'s reading: the guard still waits', (t) => {
+  const { s, out } = quickTurn(t, 8);
+  assert.deepEqual(out, {});
   assert.equal(tileOf(s, A, 14).guardText, 'handover asked: waiting, no token count yet');
-  // A turn with a tool: the status line runs between the first reply and the Stop, so the reading is this turn's own.
-  hook(s, s.env, { session_id: A, hook_event_name: 'UserPromptSubmit' }, 20);
-  statusLine(s, A, 22);
-  assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 25).decision, 'block');
+});
+
+test('GML-S09 finding c: the quick turn leaves the status line\'s cache times and the Cold reason as they were', (t) => {
+  const { s, cache } = quickTurn(t, 12);
+  const after = recordIn(s);
+  assert.equal(after.reading.source, 'log');
+  assert.equal(cache.lastRequestAt, new Date(Math.floor(base / 1000) * 1000).toISOString());
+  for (const field of ['lastRequestAt', 'expiresAt', 'coldReason', 'exactFrom']) assert.equal(after.cache[field], cache[field], field);
 });

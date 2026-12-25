@@ -76,12 +76,11 @@ const emptyList = (v) => Array.isArray(v) && v.length === 0;
 
 /**
  * Row 6: the reason M1 cannot be sent at this Stop, or undefined when it can. The first that holds, in the order of
- * waitReasons. A missing list is never read as empty (R170 A8). At the end of a turn that used no tool, the code alone
- * shows that "no token count yet" can hold: record.tokens and record.state come from the stored record and the session
- * log, a Stop can arrive before the status line has given this turn's reading, and ingest.mjs takes a log line within
- * 120 s of the status line's last request for that same request, so the reading still dates from before the prompt and
- * isStale (record.mjs) makes it unknown. The two lists come only from Claude Code's Stop input: whether they are
- * missing or filled in such a turn cannot be told from this code.
+ * waitReasons. A missing list is never read as empty (R170 A8). "no token count yet" holds when this turn has given no
+ * reading by the Stop: neither a status line for a request made since the prompt, nor a reply line in the session log
+ * written since the prompt. A turn that used no tool usually has only the log line, and isStale (record.mjs) counts it
+ * as this turn's reading. The two lists come only from Claude Code's Stop input: whether they are missing or filled in
+ * such a turn cannot be told from this code.
  */
 function waitReasonOf(event, tokens) {
   if (typeof tokens !== 'number') return waitReasons[0];

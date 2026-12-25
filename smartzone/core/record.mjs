@@ -37,10 +37,13 @@ const time = (iso) => (iso ? Date.parse(iso) : NaN);
 
 /**
  * Stale (contract 3.3, as read in the S03 design, open point 3): a turn finished, its Stop arriving after the
- * prompt, and no reading newer than that prompt was captured.
+ * prompt, and no reading newer than that prompt was captured. A reply line in the session log written at or after the
+ * prompt is this turn's own reading, even when ingest.mjs takes it for the status line's last request and leaves
+ * cache.lastRequestAt at that older time, as it does in a short turn (GML-S09 finding c).
  */
 export function isStale(record) {
   const prompt = time(record.events?.lastPromptAt), stop = time(record.events?.lastStopAt);
+  if (record.reading?.known === true && record.reading.source === 'log' && time(record.reading.at) >= prompt) return false;
   const requested = time(record.cache?.lastRequestAt ?? record.reading?.at);
   return record.tokens != null && stop > prompt && requested < prompt;
 }
