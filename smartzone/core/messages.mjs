@@ -36,7 +36,13 @@ export function missingText(missing, requiredHeadings) {
   return missing.join('; ');
 }
 
-export const M1 = ({ tokens, handoverAt, path, id, requiredHeadings }) => `SmartZone: this session has ${k(tokens)} tokens in context, past its handover line of ${k(handoverAt)} (a rule of thumb). Please write the handover file at ${safePath(path)} so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Use these headings, each on its own line starting with "#": ${headingsText(requiredHeadings)}. Put "handover-id: ${safeId(id)}" on the first line. Keep that first line whenever you change this file later; without it SmartZone's guard switches off for this project. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`;
+/**
+ * M1. Under the line only the person can have asked (`now` or the strip's button), so the first words say that and do
+ * not call the session past its line (GML-S09, handover 2). The rest of the request is the same in both forms.
+ */
+export const M1 = ({ tokens, handoverAt, path, id, requiredHeadings }) => `${tokens < handoverAt
+  ? `SmartZone: the person has asked for a handover. This session has ${k(tokens)} tokens in context; its handover line is ${k(handoverAt)} (a rule of thumb).`
+  : `SmartZone: this session has ${k(tokens)} tokens in context, past its handover line of ${k(handoverAt)} (a rule of thumb).`} Please write the handover file at ${safePath(path)} so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Use these headings, each on its own line starting with "#": ${headingsText(requiredHeadings)}. Put "handover-id: ${safeId(id)}" on the first line. Keep that first line whenever you change this file later; without it SmartZone's guard switches off for this project. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`;
 
 /** M2. With two or more headings missing it names them all: there is only one correction, so one name is not enough. */
 export const M2 = ({ path, check, missing, requiredHeadings }) => (Array.isArray(missing) && missing.length > 1

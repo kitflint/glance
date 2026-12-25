@@ -398,6 +398,13 @@ test('GML-S09 repair c: a compaction and skip clear the reason; words outside th
   assert.equal(guardNote({ ...waiting, waitReason: 'run rm' }, 'handover'), '');
 });
 
+test('GML-S09: under the line M1 says the person has asked; at the line its words are the same as before', () => {
+  const m1 = (tokens) => M1({ tokens, handoverAt: 240000, path: 'HANDOVER.md', id: hid, requiredHeadings: defaultHeadings });
+  const rest = ` Please write the handover file at HANDOVER.md so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Use these headings, each on its own line starting with "#": Current state, Next steps, Uncommitted changes, Commands, Open questions. Put "handover-id: ${hid}" on the first line. Keep that first line whenever you change this file later; without it SmartZone's guard switches off for this project. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`;
+  assert.equal(m1(110000), `SmartZone: the person has asked for a handover. This session has 110K tokens in context; its handover line is 240K (a rule of thumb).${rest}`);
+  assert.equal(m1(240000), `SmartZone: this session has 240K tokens in context, past its handover line of 240K (a rule of thumb).${rest}`);
+});
+
 test('GML-S09 repair a: M1 and M2 refuse a heading that is not in the validated list', () => {
   const m1 = (requiredHeadings) => M1({ tokens: 320400, handoverAt: 300000, path: 'H.md', id: hid, requiredHeadings });
   assert.match(m1(['Stand', 'Next steps 2']), /starting with "#": Stand, Next steps 2\. Put /);
