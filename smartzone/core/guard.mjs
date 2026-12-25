@@ -12,6 +12,10 @@ const linkWaitMs = 120000;             // row 26
 const stallMs = 3 * minute;            // row 17
 const freshMs = 15 * minute;           // 10.4 item 5
 const endedPendingMs = 24 * 60 * minute; // row 27
+/** Row 6: why a request waits at the end of a turn. Exactly these words reach the journal and the screens. */
+export const waitReasons = Object.freeze([
+  'no token count yet', 'Claude Code did not report its background lists', 'background work is running', 'scheduled items are set',
+]);
 const typing = new Set(['block', 'typeClear', 'typeM8', 'typeM9']);
 
 /** Section 5: the effective mode for one session at one hook call. Unknown levels are treated as Read. */
@@ -60,7 +64,7 @@ function resetHandover(g) {
     handoverId: null, requestedAt: null, verifiedAt: null, clearSentAt: null, clearedAt: null, endedAt: null, blocks: 0,
     m8SentAt: null, m8StallShown: false, newSessionId: null, newSessionTurnAt: null, unverified: false, failedReason: null,
   });
-  delete g.waitNoted; // R170 A8: a later request notes a missing task list again
+  delete g.waitReason; // a later request names its reason again
 }
 
 /** True when the caller must run the 10.5 check before calling transition with this Stop (rows 7 to 9). */
@@ -69,6 +73,23 @@ export function needsVerification(guard, event) {
 }
 
 const emptyList = (v) => Array.isArray(v) && v.length === 0;
+
+/**
+ * Row 6: the reason M1 cannot be sent at this Stop, or undefined when it can. The first that holds, in the order of
+ * waitReasons. A missing list is never read as empty (R170 A8). At the end of a turn that used no tool, the code alone
+ * shows that "no token count yet" can hold: record.tokens and record.state come from the stored record and the session
+ * log, a Stop can arrive before the status line has given this turn's reading, and ingest.mjs takes a log line within
+ * 120 s of the status line's last request for that same request, so the reading still dates from before the prompt and
+ * isStale (record.mjs) makes it unknown. The two lists come only from Claude Code's Stop input: whether they are
+ * missing or filled in such a turn cannot be told from this code.
+ */
+function waitReasonOf(event, tokens) {
+  if (typeof tokens !== 'number') return waitReasons[0];
+  if (!Array.isArray(event.backgroundTasks) || !Array.isArray(event.sessionCrons)) return waitReasons[1];
+  if (!emptyList(event.backgroundTasks)) return waitReasons[2];
+  return emptyList(event.sessionCrons) ? undefined : waitReasons[3];
+}
+
 const before = (a, b) => (a ?? -Infinity) < (b ?? -Infinity);
 
 /**
@@ -168,17 +189,13 @@ export function transition(guard, event, ctx = {}) {
       }
       if (g.state === 'REQUESTED' && g.blocks === 0) {
         if (event.stopHookActive) break; // row 1
-        if (!emptyList(event.backgroundTasks) || !emptyList(event.sessionCrons) || typeof ctx.tokens !== 'number') { // row 6
-          // R170 A8: the wait stays (a missing list is never read as empty); the journal says why, once per request.
-          const missing = !Array.isArray(event.backgroundTasks) || !Array.isArray(event.sessionCrons);
-          const running = [event.backgroundTasks, event.sessionCrons].some((v) => Array.isArray(v) && v.length > 0);
-          if (missing && !running && typeof ctx.tokens === 'number' && !g.waitNoted) {
-            g.waitNoted = true;
-            journal.push({ at, from: 'REQUESTED', to: 'REQUESTED', trigger: 'waiting: Claude Code did not report background tasks', handoverId: g.handoverId });
-          }
+        const reason = waitReasonOf(event, ctx.tokens);
+        if (reason) { // row 6: wait, and say why: one journal line until the reason changes (GML-S09 repair c)
+          if (g.waitReason !== reason) journal.push({ at, from: 'REQUESTED', to: 'REQUESTED', trigger: `waiting: ${reason}`, handoverId: g.handoverId });
+          g.waitReason = reason;
           break;
         }
-        delete g.waitNoted;
+        delete g.waitReason;
         g.handoverId = ctx.newId(); // row 5
         g.requestedAt = at;
         g.blocks = 1;

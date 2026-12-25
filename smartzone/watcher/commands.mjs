@@ -7,7 +7,7 @@ import { readJsonPrivate } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
 import { applyEvent, listGuards, readGuard, writeRequest } from '../core/guard-store.mjs';
 import { pathGuardOff, requestRefused, sessionGuardOff } from '../core/handover-path.mjs';
-import { guardOffNote } from '../core/format.mjs';
+import { guardOffNote, waitNote } from '../core/format.mjs';
 import { effectiveMode } from '../core/guard.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
@@ -38,7 +38,7 @@ export function statusText(folder) {
     const name = r?.projectName ?? 'unknown project';
     const off = r?.schema === 1 ? sessionGuardOff(user, readProjectSettings(r.projectRoot), r) : undefined;
     const extra = g.state === 'FAILED' ? ` (${g.failedReason})` : g.state === 'PAUSED' ? ` (was ${g.pausedFrom}${g.pauseReason === 'usage limit' ? ', usage limit' : ''})` : '';
-    lines.push(`${g.sessionId.slice(0, 8)}  ${name}  ${g.state}${extra}${g.handoverId ? `  handover ${g.handoverId.slice(0, 8)}` : ''}${off ? guardOffNote(off) : ''}`);
+    lines.push(`${g.sessionId.slice(0, 8)}  ${name}  ${g.state}${extra}${g.handoverId ? `  handover ${g.handoverId.slice(0, 8)}` : ''}${off ? guardOffNote(off) : waitNote(g)}`);
   }
   return lines.length ? lines.join('\n') : 'No guarded sessions yet.';
 }

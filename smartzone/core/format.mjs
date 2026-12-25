@@ -2,6 +2,7 @@
 // Rule of thumb; an unknown value is "No reading yet", never zero; the cold cost is re-caching, never a cache read.
 import { cacheLine, cacheState } from './cache.mjs';
 import { nextMessage } from './cost.mjs';
+import { waitReasons } from './guard.mjs';
 import { fill, noReading } from './limits.mjs';
 import { isStale } from './record.mjs';
 import { modelProfile } from './profiles.mjs';
@@ -62,6 +63,11 @@ export function planText(record) {
 
 export const guardOffNote = (off) => (off.firstLine ? ' · guard off: the handover file lost its "handover-id:" first line' : ' · guard off: handover path refused');
 
+/** A request that waits at the end of a turn, and why (row 6). Only the four fixed reasons are ever shown. */
+export function waitNote(guard) {
+  return guard?.state === 'REQUESTED' && guard.blocks === 0 && waitReasons.includes(guard.waitReason) ? ` · handover asked: waiting, ${guard.waitReason}` : '';
+}
+
 const failReasons = new Set(['handover not verified', 'clear not confirmed', 'no new session linked', 'ended before the clear', 'cleared before a handover was verified']);
 
 /**
@@ -80,5 +86,5 @@ export function guardNote(guard, level, off) {
   if (guard.state === 'ENDED_PENDING') return ' · handover saved';
   if (guard.state === 'FAILED' && failReasons.has(guard.failedReason)) return ` · handover failed: ${guard.failedReason}`;
   if (guard.state === 'PAUSED') return ' · guard paused';
-  return '';
+  return waitNote(guard);
 }

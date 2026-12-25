@@ -314,3 +314,31 @@ test('GML-S09 repair d: any other refused path gives its reason to now and the s
   assert.deepEqual(nowCommand(s.dir, A, { now: base + 1000 }), { ok: false, message: 'The guard is off for this project: the handover path was refused (the handover path holds another file). No request was written.' });
   assert.equal(tileOf(s, A, 1).guardText, 'guard off: handover path refused');
 });
+
+test('GML-S09 repair c: through the hooks, a waiting request shows its reason on the strip and in status, and M1 follows', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', background_tasks: [{ id: 'bg1' }], session_crons: [] }, 2), {});
+  assert.equal(tileOf(s, A, 3).guardText, 'handover asked: waiting, background work is running');
+  assert.ok(statusText(s.dir).endsWith('REQUESTED · handover asked: waiting, background work is running'), statusText(s.dir));
+  assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 4).decision, 'block');
+  assert.equal(tileOf(s, A, 5).guardText, null);
+  assert.equal(statusText(s.dir).includes('waiting'), false);
+});
+
+test('GML-S09 finding c: a quick turn without a tool ends before its token count is known; the reading after it lets M1 go', (t) => {
+  const s = setup(t);
+  const log = join(s.root, 'none.jsonl');
+  const reply = (at) => writeFileSync(log, JSON.stringify({ type: 'assistant', timestamp: iso(at), message: { model: 'claude-opus-5-5', usage: { input_tokens: 2, cache_creation_input_tokens: 250, cache_read_input_tokens: 319748 } } }) + '\n');
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  hook(s, s.env, { session_id: A, hook_event_name: 'UserPromptSubmit' }, 10);
+  reply(12); // this turn's only reply is in the log, but within 120 s of the last status-line request
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 13), {});
+  assert.equal(tileOf(s, A, 14).guardText, 'handover asked: waiting, no token count yet');
+  // A turn with a tool: the status line runs between the first reply and the Stop, so the reading is this turn's own.
+  hook(s, s.env, { session_id: A, hook_event_name: 'UserPromptSubmit' }, 20);
+  statusLine(s, A, 22);
+  assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 25).decision, 'block');
+});

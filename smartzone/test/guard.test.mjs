@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { effectiveMode, leavingSoon, needsVerification, newGuard, transition } from '../core/guard.mjs';
 import { M1, M2, M3, M4, M7, checkText, headingsText } from '../core/messages.mjs';
 import { defaultHeadings } from '../core/verify.mjs';
+import { guardNote } from '../core/format.mjs';
 
 const sid = 'aaaaaaaa-1111-2222-3333-444444444444';
 const sid2 = 'bbbbbbbb-1111-2222-3333-444444444444';
@@ -341,43 +342,59 @@ test('row 19 (the owner, 8 December 2026, as Fable 5.2 recommended): resuming th
   for (const source of ['compact', 'clear']) assert.equal(transition(at('DONE', linked), { type: 'SessionStart', at: s(400), source }, auto).guard.state, 'DONE');
 });
 
-// R170 A8: a Stop without the background-task list still waits (row 6 unchanged; missing is never read as empty), and
-// the guard journal says why, once per request.
-const waitTrigger = 'waiting: Claude Code did not report background tasks';
-const waitLines = (journal) => journal.filter((j) => j.trigger === waitTrigger);
+// Row 6 (R170 A8, then GML-S09 repair c): the guard waits in the same cases as before, names one of four fixed reasons,
+// and writes one journal line until the reason changes. A missing list is never read as empty.
+const waits = [
+  ['no token count yet', { ...idle }, { ...ask, tokens: null }],
+  ['Claude Code did not report its background lists', { sessionCrons: [] }, ask],
+  ['background work is running', { backgroundTasks: ['x'], sessionCrons: [] }, ask],
+  ['scheduled items are set', { backgroundTasks: [], sessionCrons: [{}] }, ask],
+];
 
-test('A8 a Stop without background_tasks waits, sends nothing and notes the reason once in the journal', () => {
-  const r = transition(at('REQUESTED'), { type: 'Stop', at: s(1), sessionCrons: [] }, auto);
-  assert.equal(r.guard.state, 'REQUESTED'); assert.equal(r.guard.blocks, 0);
-  assert.deepEqual(r.actions, []);
-  assert.deepEqual(waitLines(r.journal).map(({ at: when, from, to }) => ({ at: when, from, to })), [{ at: s(1), from: 'REQUESTED', to: 'REQUESTED' }]);
-  assert.equal(r.journal.length, 1);
+for (const [reason, lists, ctx] of waits) {
+  test(`GML-S09 repair c: a request waits and says why: ${reason}`, () => {
+    const r = transition(at('ARMED'), { type: 'Stop', at: s(1), ...lists }, { ...ctx, requestLive: true });
+    assert.equal(r.guard.state, 'REQUESTED'); assert.equal(r.guard.blocks, 0); assert.equal(r.guard.waitReason, reason);
+    assert.deepEqual(r.actions, [{ kind: 'consumeRequest' }], 'no block');
+    assert.deepEqual(r.journal.map((j) => [j.at, j.from, j.to, j.trigger]), [[s(1), 'ARMED', 'REQUESTED', 'request file'], [s(1), 'REQUESTED', 'REQUESTED', `waiting: ${reason}`]]);
+    assert.equal(guardNote(r.guard, 'handover'), ` · handover asked: waiting, ${reason}`);
+  });
+}
+
+test('GML-S09 repair c: when more than one reason holds, the first in the fixed order is named', () => {
+  const reasonOf = (lists, tokens = 320000) => transition(at('REQUESTED'), { type: 'Stop', at: s(1), ...lists }, { ...ask, tokens }).guard.waitReason;
+  assert.equal(reasonOf({ backgroundTasks: ['x'] }, null), 'no token count yet');
+  assert.equal(reasonOf({ backgroundTasks: ['x'] }), 'Claude Code did not report its background lists');
+  assert.equal(reasonOf({ backgroundTasks: ['x'], sessionCrons: [{}] }), 'background work is running');
 });
 
-test('A8 a second such Stop adds no journal line and leaves the guard as it was', () => {
-  const first = transition(at('REQUESTED'), { type: 'Stop', at: s(1), sessionCrons: [] }, auto);
-  const second = transition(first.guard, { type: 'Stop', at: s(2), sessionCrons: [] }, auto);
-  assert.deepEqual(second.journal, []);
-  assert.deepEqual(second.actions, []);
-  assert.deepEqual(second.guard, first.guard);
-});
-
-test('A8 then a Stop with both lists empty sends M1 as today, and the note is cleared', () => {
-  const r = run(at('REQUESTED'), [
-    [{ type: 'Stop', at: s(1), sessionCrons: [] }, auto],
-    [{ type: 'Stop', at: s(2), ...idle }, auto],
+test('GML-S09 repair c: three Stops with one reason give one journal line; the fourth, free Stop sends M1 and clears it', () => {
+  const busy = { backgroundTasks: ['x'], sessionCrons: [] };
+  const r = run(at('ARMED'), [
+    [{ type: 'Stop', at: s(1), ...busy }, { ...ask, requestLive: true }],
+    [{ type: 'Stop', at: s(2), ...busy }, ask],
+    [{ type: 'Stop', at: s(3), ...busy }, ask],
   ]);
-  assert.deepEqual(r.last.actions, [{ kind: 'block', message: 'M1', id: hid, tokens: 320000, handoverAt: 300000 }]);
-  assert.equal(r.guard.blocks, 1);
-  assert.equal(waitLines(r.journal).length, 1);
-  assert.equal('waitNoted' in r.guard, false, 'cleared when M1 is sent');
+  assert.equal(r.journal.filter((j) => j.trigger.startsWith('waiting: ')).length, 1);
+  assert.deepEqual(r.last.actions, []);
+  const sent = transition(r.guard, { type: 'Stop', at: s(4), ...idle }, ask);
+  assert.deepEqual(sent.actions, [{ kind: 'block', message: 'M1', id: hid, tokens: 320000, handoverAt: 300000 }]);
+  assert.equal(sent.guard.blocks, 1);
+  assert.equal('waitReason' in sent.guard, false);
+  assert.equal(guardNote(sent.guard, 'handover'), '');
+  const other = transition(r.guard, { type: 'Stop', at: s(4), sessionCrons: [] }, ask);
+  assert.deepEqual(other.journal.map((j) => j.trigger), ['waiting: Claude Code did not report its background lists'], 'a new reason writes one line');
 });
 
-test('A8 a Stop with a running background task waits without the note (pin)', () => {
-  const r = transition(at('REQUESTED'), { type: 'Stop', at: s(1), backgroundTasks: ['x'], sessionCrons: [] }, auto);
-  assert.equal(r.guard.state, 'REQUESTED'); assert.equal(r.guard.blocks, 0);
-  assert.deepEqual(r.actions, []);
-  assert.deepEqual(r.journal, []);
+test('GML-S09 repair c: a compaction and skip clear the reason; words outside the fixed four are never shown', () => {
+  const waiting = transition(at('REQUESTED'), { type: 'Stop', at: s(1), sessionCrons: [] }, ask).guard;
+  for (const type of ['PostCompact', 'skip']) {
+    const r = transition(waiting, { type, at: s(2) }, ask);
+    assert.equal(r.guard.state, 'ARMED', type);
+    assert.equal('waitReason' in r.guard, false, type);
+    assert.equal(guardNote(r.guard, 'handover'), '', type);
+  }
+  assert.equal(guardNote({ ...waiting, waitReason: 'run rm' }, 'handover'), '');
 });
 
 test('GML-S09 repair a: M1 and M2 refuse a heading that is not in the validated list', () => {

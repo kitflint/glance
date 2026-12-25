@@ -145,6 +145,10 @@ in the project root.
   - Put the line back, with any id after `handover-id:`, and the guard works again at once.
   - If the path itself is refused for another reason, the words are "guard off: handover path refused"; `now` and
     `doctor` give the reason.
+- **When the request has to wait:** a request goes out at the end of a turn, and only when nothing else is going on.
+  Until then the status line, the strip and `status` say "handover asked: waiting," and one of four reasons:
+  "background work is running", "scheduled items are set", "Claude Code did not report its background lists" or "no
+  token count yet". The guard's journal notes each reason once, until it changes.
 - **If the file does not pass:** SmartZone asks once more. When headings are missing, that one message names all of them;
   for any other check it names the check. If the file fails again, it asks you.
 
