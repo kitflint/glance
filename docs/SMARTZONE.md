@@ -138,11 +138,14 @@ in the project root.
   folder, before the git check; its SHA-256 is kept when the handover passes.
 - **The request:** it names every required heading, asks for the `handover-id:` line first, and asks the session to keep
   that first line whenever it changes the file later. The resume message asks the new session for the same.
-- **If the first line is lost:** SmartZone takes the file for one it did not write, never overwrites it, and switches the
-  guard off for that project.
-  - The status line, the strip and `status` then say "guard off: the handover file lost its "handover-id:" first line".
+- **If the file does not start with `handover-id:`:** SmartZone takes the file for one it did not write, never overwrites
+  it, and switches the guard off for that project.
+  - The status line, the strip and `status` then say "guard off: the handover file does not start with "handover-id:"".
     `now` and the strip's button refuse and write no request.
-  - Put the line back, with any id after `handover-id:`, and the guard works again at once.
+  - If a session rewrote the file and dropped the line, put the line back, with any id after `handover-id:`, and the
+    guard works again at once.
+  - If the file was the project's own before SmartZone, leave it as it is and choose another path: set `handoverPath` in
+    `.kitflint/smartzone.json`, for example `{ "schema": 1, "handoverPath": "docs/HANDOVER.md" }`.
   - If the path itself is refused for another reason, the words are "guard off: handover path refused"; `now` and
     `doctor` give the reason.
 - **When the request has to wait:** a request goes out at the end of a turn, and only when nothing else is going on.

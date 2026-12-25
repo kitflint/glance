@@ -278,7 +278,7 @@ test('GML-S09 repair d: the status line says the guard is off while the handover
     writeFileSync(join(dir, 'user.json'), JSON.stringify({ schema: 1, level }), { mode: 0o600 });
     return run(env, input(project)).stdout.trim();
   };
-  const words = ' · guard off: the handover file lost its "handover-id:" first line';
+  const words = ' · guard off: the handover file does not start with "handover-id:"';
   writeFileSync(join(project, 'HANDOVER.md'), '# My own notes\n');
   const off = line('handover');
   assert.ok(off.endsWith(words), off);

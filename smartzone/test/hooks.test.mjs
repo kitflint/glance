@@ -256,8 +256,8 @@ test('GML-S09 repair a: one M2 names all three missing headings, and the correct
   assert.equal(readGuard(s.dir, A).state, 'CLEAR_PENDING');
 });
 
-const lostLine = 'guard off: the handover file lost its "handover-id:" first line';
-const refusedNow = 'The guard is off for this project: its handover file does not start with "handover-id:". Put that first line back, then ask again. No request was written.';
+const lostLine = 'guard off: the handover file does not start with "handover-id:"';
+const refusedNow = 'The guard is off for this project: its handover file does not start with "handover-id:". If SmartZone wrote this file, put that first line back and ask again. If it is your own file, SmartZone never writes over it: set another handoverPath in .kitflint/smartzone.json. No request was written.';
 const tileOf = (s, sessionId, at) => sessionsView({ env: s.env, now: base + at * 1000 }).sessions.find((x) => x.id === sessionId);
 const requestFile = (s) => existsSync(join(s.dir, 'requests', `${A}.json`));
 

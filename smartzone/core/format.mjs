@@ -61,7 +61,7 @@ export function planText(record) {
   return parts.join(' · ');
 }
 
-export const guardOffNote = (off) => (off.firstLine ? ' · guard off: the handover file lost its "handover-id:" first line' : ' · guard off: handover path refused');
+export const guardOffNote = (off) => (off.firstLine ? ' · guard off: the handover file does not start with "handover-id:"' : ' · guard off: handover path refused');
 
 /** A request that waits at the end of a turn, and why (row 6). Only the four fixed reasons are ever shown. */
 export function waitNote(guard) {

@@ -298,7 +298,7 @@ test('doctor reports in plain words, and the status line shows the manual instru
   assert.equal(guardNote({ ...g, state: 'FAILED', failedReason: 'anything else' }), '');
   assert.equal(guardNote(undefined), '');
   // GML-S09 repair d: the guard-off words come before every other note, at level handover or auto only.
-  const lost = ' · guard off: the handover file lost its "handover-id:" first line';
+  const lost = ' · guard off: the handover file does not start with "handover-id:"';
   for (const level of ['handover', 'auto']) {
     assert.equal(guardNote(g, level, { firstLine: true, reason: 'x' }), lost);
     assert.equal(guardNote(undefined, level, { firstLine: true, reason: 'x' }), lost);
