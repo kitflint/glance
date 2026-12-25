@@ -84,3 +84,18 @@ test('every model value in the shipped profile has a source, and a date when it 
   const f = shipped.tools['claude-code'].fixedFirstRequestTokens;
   assert.equal(typeof f.source, 'string');
 });
+
+test('GML-S09: Opus 5.6 and Sonnet 5.6 have their own profiles, and the older ones are as before', () => {
+  const looked = (family, inputPricePerMTok, day) => ({
+    family, window: undefined, write: { '5m': 1.25, '1h': 2 }, read: 0.05, steps: [], inputPricePerMTok, checkedOn: day, priceCheckedOn: day,
+  });
+  const opus56 = looked('Opus 5.6', 4, '2026-12-26');
+  assert.deepEqual(modelProfile(profiles, 'claude-opus-5-6'), opus56);
+  assert.deepEqual(modelProfile(profiles, 'claude-opus-5-6-20261201'), opus56, 'a longer id matches the same entry');
+  assert.deepEqual(modelProfile(profiles, 'claude-opus-5-6[1m]'), opus56);
+  assert.deepEqual(modelProfile(profiles, 'claude-sonnet-5-6'), looked('Sonnet 5.6', 2, '2026-12-26'));
+  assert.deepEqual(modelProfile(profiles, 'claude-opus-5-5'), looked('Opus 5.5', 4, '2026-12-02'));
+  assert.equal(modelProfile(profiles, 'claude-opus-5-7'), undefined, 'a model no entry matches');
+  assert.equal(modelProfile(profiles, 'x-claude-opus-5-6'), undefined, 'the pattern is anchored');
+  assert.equal(costReport({ ...big, model: modelProfile(profiles, 'claude-opus-5-6') }).ratios.coldNext.text, 'up to about 40×');
+});

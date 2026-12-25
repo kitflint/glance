@@ -12,6 +12,8 @@ import { writeJsonAtomic } from '../core/atomic.mjs';
 import { codexCacheWord, leavingSoonNote, verifiedHandover } from '../core/cold.mjs';
 import { meterText } from '../bin/smartzone.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
+import { coldHold } from '../core/cold.mjs';
+import { newRecord } from '../core/record.mjs';
 
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const base = Date.now();
@@ -93,4 +95,31 @@ test('decision C4: nothing sends a message to keep a cache warm', () => {
   for (const text of sources) assert.doesNotMatch(text, /keep[- ]?(the )?cache[- ]?warm\b(?![^\n]*(never|C4))/i);
   const typed = readFileSync(new URL('../watcher/watch.mjs', import.meta.url), 'utf8').match(/type(Clear|M8|M9)/g) ?? [];
   assert.ok(typed.every((x) => ['typeClear', 'typeM8', 'typeM9'].includes(x)));
+});
+
+test('GML-S09: a cold 190K session on Opus 5.6 is held with M7; on a model without a profile it is not', (t) => {
+  const s = setup(t);
+  const at = (minutes) => new Date(base - minutes * 60000).toISOString();
+  // Shaped like the trial's session of 25 December: the status line was seen, and the 1-hour cache ran out.
+  const recordFor = (model) => ({
+    ...newRecord({ sessionId: A, projectRoot: s.root, transcriptPath: join(s.root, 'none.jsonl'), now: at(130) }), toolVersion: '2.1.354', model, state: 'Getting expensive',
+    reading: { known: true, source: 'statusline', reason: null, at: at(130) },
+    tokens: { context: 190024, cacheRead: 183682, cacheWrite: 6340, input: 2 },
+    limits: { modelWindow: 1000000, autoCompactWindow: 400000, compactBuffer: 33000, compactAt: 367000 },
+    cache: { kind: 'exact', ttlSeconds: 3600, lastRequestAt: at(130), expiresAt: at(70), warmReported: false, recacheTokensIfCold: 190024, coldReason: null, exactFrom: 'statusline' },
+    events: { lastPromptAt: at(131), lastStopAt: at(129), compactedAt: null, fastMode: false, statusLineAt: at(129) },
+  });
+  const user = { holdColdResume: [s.root], coolingMinutes: 10, largeSessionTokens: 100000 };
+  const ask = (model) => coldHold({ record: recordFor(model), user, mode: 'ask', guard: undefined, profiles: loadProfiles(s.dir), path: 'HANDOVER.md', now: base });
+  const words = "SmartZone: this session's cache has expired. Sending now re-caches up to about 190K tokens, about 40x a normal message. Press Enter again to send anyway.";
+  assert.deepEqual(ask('claude-opus-5-6'), { hold: true, period: at(70), message: words });
+  assert.deepEqual(ask('claude-opus-5-7'), { hold: false, why: 'costs unknown' });
+  // The same two records through the hook itself.
+  mkdirSync(join(s.dir, 'sessions'), { recursive: true, mode: 0o700 });
+  writeJsonAtomic(join(s.dir, 'sessions'), `${A}.json`, recordFor('claude-opus-5-7'));
+  assert.deepEqual(prompt(s, 0), {}, 'no profile: the message goes through');
+  writeJsonAtomic(join(s.dir, 'sessions'), `${A}.json`, recordFor('claude-opus-5-6'));
+  const held = prompt(s, 1);
+  assert.equal(held.decision, 'block');
+  assert.equal(held.reason, words);
 });

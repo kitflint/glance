@@ -171,6 +171,70 @@
     "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
     "checkedOn": "2026-12-02"
    }
+  },
+  {
+   "match": "^claude-opus-5-6",
+   "family": "Opus 5.6",
+   "windowTokens": {
+    "value": null,
+    "source": "taken from the status line",
+    "checkedOn": null
+   },
+   "inputPricePerMTok": {
+    "value": 4.0,
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "checkedOn": "2026-12-26"
+   },
+   "cacheWriteMult": {
+    "value": {
+     "5m": 1.25,
+     "1h": 2.0
+    },
+    "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "checkedOn": "2026-12-26"
+   },
+   "cacheReadMult": {
+    "value": 0.05,
+    "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "checkedOn": "2026-12-26"
+   },
+   "priceSteps": {
+    "value": [],
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "checkedOn": "2026-12-26"
+   }
+  },
+  {
+   "match": "^claude-sonnet-5-6",
+   "family": "Sonnet 5.6",
+   "windowTokens": {
+    "value": null,
+    "source": "taken from the status line",
+    "checkedOn": null
+   },
+   "inputPricePerMTok": {
+    "value": 2.0,
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "checkedOn": "2026-12-26"
+   },
+   "cacheWriteMult": {
+    "value": {
+     "5m": 1.25,
+     "1h": 2.0
+    },
+    "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "checkedOn": "2026-12-26"
+   },
+   "cacheReadMult": {
+    "value": 0.05,
+    "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "checkedOn": "2026-12-26"
+   },
+   "priceSteps": {
+    "value": [],
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "checkedOn": "2026-12-26"
+   }
   }
  ]
 }
