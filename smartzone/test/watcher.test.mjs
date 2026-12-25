@@ -320,6 +320,21 @@ test('doctor prints a plain Claude Code version as it is and an unusual one as u
   assert.equal(text.includes('fake line'), false);
 });
 
+test("GML-S09: doctor's compaction-point line uses Claude Code's records only, never Codex's version", (t) => {
+  const line = /compaction point last checked on/;
+  const w = world(t, { level: 'handover', record: { toolVersion: '2.1.354' } });
+  const codex = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), tool: 'codex', toolVersion: '0.153.0' };
+  writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, codex);
+  const both = doctorText(w.env, { platform: 'linux' }).split('\n');
+  assert.deepEqual(both.filter((l) => line.test(l)), ['Claude Code 2.1.354: compaction point last checked on 2.1.334.']);
+  assert.equal(both.some((l) => l.includes('0.153.0')), false);
+
+  const only = world(t, { level: 'handover', record: { tool: 'codex', toolVersion: '0.153.0' } });
+  assert.doesNotMatch(doctorText(only.env, { platform: 'linux' }), line, 'only Codex records: no line');
+  const tested = world(t, { level: 'handover', record: { toolVersion: '2.1.334' } });
+  assert.doesNotMatch(doctorText(tested.env, { platform: 'linux' }), line, 'a tested version: no line');
+});
+
 test('the Linux start time comes from /proc and stays the same for one process', { skip: process.platform !== 'linux' }, async () => {
   const { osStartTime } = await import('../watcher/watch.mjs');
   const first = osStartTime(process.pid, 'linux');

@@ -90,7 +90,7 @@ export function doctorText(env = process.env, { platform = process.platform, f1F
   if (user.level !== 'read' && !all.some((r) => r.events?.statusLineAt)) out.push('Warning: Handover level is on, but no status line has run yet, so every session counts as headless and the guard stays off.');
   if (user.level === 'auto' && platform === 'win32' && !f1Fixed) out.push('Auto is unavailable on Windows until the GML-08 fix is accepted; sessions run in ask mode.');
   const cc = claudeCodeProfile(loadProfiles(folder));
-  const versions = new Set(all.map((r) => r.toolVersion).filter(Boolean));
+  const versions = new Set(all.filter((r) => r.tool === 'claude-code').map((r) => r.toolVersion).filter(Boolean)); // Codex records carry Codex's version
   const plainVersion = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/; // anything else (escape codes, newlines, very long) is not printed raw
   for (const v of versions) if (!cc.testedVersions.includes(v)) out.push(`Claude Code ${typeof v === 'string' && plainVersion.test(v) ? v : '(an unrecognised version)'}: compaction point last checked on ${cc.testedVersions.join(', ')}.`);
   const roots = new Set(all.filter((r) => !r.ended).map((r) => r.projectRoot).filter(Boolean));
