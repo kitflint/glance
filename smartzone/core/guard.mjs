@@ -73,7 +73,7 @@ const before = (a, b) => (a ?? -Infinity) < (b ?? -Infinity);
 
 /**
  * ctx: { mode: 'off'|'ask'|'auto', tokens, handoverAt, overdueAt, requestLive, newId(), verification }.
- * `verification` is { ok } or { ok: false, check } or { wait: true } and is needed only when needsVerification().
+ * `verification` is { ok } or { ok: false, check, missing? } or { wait: true } and is needed only when needsVerification().
  * Returns { guard, actions, journal } with a new guard object; the input is never changed.
  */
 export function transition(guard, event, ctx = {}) {
@@ -198,7 +198,7 @@ export function transition(guard, event, ctx = {}) {
         } else if (g.blocks === 1) { // row 8
           g.blocks = 2;
           journal.push({ at, from: 'REQUESTED', to: 'REQUESTED', trigger: 'M2 sent', handoverId: g.handoverId });
-          actions.push({ kind: 'block', message: 'M2', check: v.check });
+          actions.push({ kind: 'block', message: 'M2', check: v.check, ...(v.missing ? { missing: v.missing } : {}) });
         } else fail('handover not verified'); // row 9
       }
       break;

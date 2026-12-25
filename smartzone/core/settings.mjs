@@ -58,6 +58,14 @@ export function projectPathOk(path) {
   return path.split('/').every((part) => part !== '.' && part !== '..' && !['.git', '.claude'].includes(part.toLowerCase()));
 }
 
+/**
+ * One required heading: one to four words of letters and digits, at most 40 characters. The same rule guards the project
+ * file here and the messages to Claude (messages.mjs), so no other text can stand where a heading does.
+ */
+export function headingOk(h) {
+  return typeof h === 'string' && h.length <= 40 && /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3}$/u.test(h);
+}
+
 const projectFields = new Set(['schema', 'mode', 'handoverPath', 'requiredHeadings', 'minHandoverBytes', 'lines']);
 
 /**
@@ -82,7 +90,7 @@ export function readProjectSettings(projectRoot) {
   }
   if (raw.requiredHeadings !== undefined) {
     const ok = Array.isArray(raw.requiredHeadings) && raw.requiredHeadings.length > 0 && raw.requiredHeadings.length <= 20
-      && raw.requiredHeadings.every((h) => typeof h === 'string' && h.length <= 40 && /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3}$/u.test(h));
+      && raw.requiredHeadings.every(headingOk);
     if (ok) out.requiredHeadings = raw.requiredHeadings; else out.bad.push('requiredHeadings');
   }
   if (raw.minHandoverBytes !== undefined) {

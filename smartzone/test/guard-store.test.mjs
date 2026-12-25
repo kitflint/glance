@@ -159,6 +159,9 @@ test('10.5: each failed check is named from the fixed list', (t) => {
   assert.equal(verifyHandover({ ...base, projectRoot: project(t, `handover-id: ${hid}\nshort`) }).check, 'too short');
   assert.equal(verifyHandover({ ...base, projectRoot: project(t, good.replace(hid, 'f'.repeat(32))) }).check, 'first line is not the handover id');
   assert.equal(verifyHandover({ ...base, projectRoot: project(t, good.replace('## Commands', '## Command list')) }).check, 'missing heading: Commands');
+  assert.deepEqual(verifyHandover({ ...base, projectRoot: project(t, good.replace('## Commands', '## Command list').replace('# Current state', '# State')) }),
+    { ok: false, check: 'missing heading: Current state', missing: ['Current state', 'Commands'] }, 'every missing heading in one pass');
+  assert.equal('missing' in verifyHandover({ ...base, projectRoot: project(t, `handover-id: ${hid}\nshort`) }), false, 'the earlier checks still fail first, one at a time');
   const busy = project(t);
   mkdirSync(join(busy, '.git'));
   writeFileSync(join(busy, '.git', 'MERGE_HEAD'), 'x');

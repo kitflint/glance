@@ -83,6 +83,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * The 10.5 checks in order. Returns { ok: true, sha256, copy } or { ok: false, check } with a check from the fixed M2
  * list, or { wait: true } while background tasks or crons are missing or listed (open point 2 of the S05 design).
+ * Missing headings are all collected: `check` names the first one, and `missing` lists every one (GML-S09 repair a).
  * The copy is saved before the git checks, so a verified handover always has a copy; its SHA-256 file after them.
  */
 export function verifyHandover({
@@ -100,9 +101,8 @@ export function verifyHandover({
   const text = file.bytes.toString('utf8');
   const firstLine = text.split(/\r?\n/, 1)[0];
   if (firstLine !== `handover-id: ${handoverId}`) return { ok: false, check: 'first line is not the handover id' };
-  for (const heading of requiredHeadings) {
-    if (!new RegExp(`^#{1,6}[ \\t]+${escape(heading)}[ \\t]*#*[ \\t]*$`, 'mi').test(text)) return { ok: false, check: `missing heading: ${heading}` };
-  }
+  const missing = [...new Set(requiredHeadings)].filter((heading) => !new RegExp(`^#{1,6}[ \\t]+${escape(heading)}[ \\t]*#*[ \\t]*$`, 'mi').test(text));
+  if (missing.length) return { ok: false, check: `missing heading: ${missing[0]}`, missing };
 
   const copies = join(folder, 'copies');
   mkdirSync(copies, { recursive: true, mode: 0o700 });

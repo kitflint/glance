@@ -227,3 +227,29 @@ test('R078 review: a session resumed after it ended is live again, not ended for
   hook(s, s.env, { session_id: A, hook_event_name: 'SessionStart', source: 'resume' }, 20);
   assert.equal(recordOf().ended ?? null, null, 'claude --resume brings it back');
 });
+
+test('GML-S09 repair a: M1 names the five default headings, or the project file\'s own', (t) => {
+  const m1 = (project) => {
+    const s = setup(t, { project });
+    statusLine(s, A, 0);
+    writeRequest(s.dir, A, base);
+    return hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2).reason;
+  };
+  assert.ok(m1().includes('Use these headings, each on its own line starting with "#": Current state, Next steps, Uncommitted changes, Commands, Open questions. Put "handover-id: '));
+  const own = m1({ schema: 1, requiredHeadings: ['Stand', 'Next steps 2'] });
+  assert.ok(own.includes('starting with "#": Stand, Next steps 2. Put '), own);
+  assert.equal(own.includes('Open questions'), false, 'only the project\'s own list');
+});
+
+test('GML-S09 repair a: one M2 names all three missing headings, and the corrected file verifies on the next Stop', (t) => {
+  const s = setup(t);
+  statusLine(s, A, 0);
+  writeRequest(s.dir, A, base);
+  const id = /handover-id: ([0-9a-f]{32})/.exec(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2).reason)[1];
+  writeFileSync(join(s.root, 'HANDOVER.md'), handover(id).replace('## Next steps', '## Plan').replace('## Commands', '## Things').replace('## Open questions', '## Else'));
+  const m2 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30);
+  assert.equal(m2.reason, 'SmartZone: the handover file at HANDOVER.md did not pass: missing headings: Next steps; Commands; Open questions. Please fix this and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.');
+  writeFileSync(join(s.root, 'HANDOVER.md'), handover(id));
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 40), {});
+  assert.equal(readGuard(s.dir, A).state, 'CLEAR_PENDING');
+});

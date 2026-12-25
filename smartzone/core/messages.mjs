@@ -1,6 +1,8 @@
 // The exact injected messages M1 to M9 (contract section 11). Only the handover path (after the 7.1 rules), the
-// handover id, the old session id and numbers worked out by the core vary. No state-folder path is ever put here.
+// handover id, the required headings (validated in settings.mjs), the old session id and numbers worked out by the core
+// vary. No state-folder path is ever put here.
 import { validHandoverId, validSessionId } from './ids.mjs';
+import { headingOk } from './settings.mjs';
 
 export const checks = Object.freeze([
   'missing file', 'not modified after the request', 'too short', 'first line is not the handover id', 'git operation in progress',
@@ -21,9 +23,25 @@ export function checkText(check, requiredHeadings = []) {
   throw new Error('refused: not a fixed check');
 }
 
-export const M1 = ({ tokens, handoverAt, path, id }) => `SmartZone: this session has ${k(tokens)} tokens in context, past its handover line of ${k(handoverAt)} (a rule of thumb). Please write the handover file at ${safePath(path)} so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Put "handover-id: ${safeId(id)}" on the first line. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`;
+/** The required headings as M1 lists them. Every one must pass the project-file rule, or the message is refused. */
+export function headingsText(requiredHeadings) {
+  if (!Array.isArray(requiredHeadings) || !requiredHeadings.length || !requiredHeadings.every(headingOk)) throw new Error('refused: bad required headings');
+  return requiredHeadings.join(', ');
+}
 
-export const M2 = ({ path, check, requiredHeadings }) => `SmartZone: the handover file at ${safePath(path)} did not pass one check: ${checkText(check, requiredHeadings)}. Please fix that one thing and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`;
+/** Missing headings as M2 lists them: only headings from the validated required list. */
+export function missingText(missing, requiredHeadings) {
+  headingsText(requiredHeadings);
+  if (!missing.every((h) => requiredHeadings.includes(h))) throw new Error('refused: not a required heading');
+  return missing.join('; ');
+}
+
+export const M1 = ({ tokens, handoverAt, path, id, requiredHeadings }) => `SmartZone: this session has ${k(tokens)} tokens in context, past its handover line of ${k(handoverAt)} (a rule of thumb). Please write the handover file at ${safePath(path)} so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Use these headings, each on its own line starting with "#": ${headingsText(requiredHeadings)}. Put "handover-id: ${safeId(id)}" on the first line. Keep that first line whenever you change this file later; without it SmartZone's guard switches off for this project. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`;
+
+/** M2. With two or more headings missing it names them all: there is only one correction, so one name is not enough. */
+export const M2 = ({ path, check, missing, requiredHeadings }) => (Array.isArray(missing) && missing.length > 1
+  ? `SmartZone: the handover file at ${safePath(path)} did not pass: missing headings: ${missingText(missing, requiredHeadings)}. Please fix this and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`
+  : `SmartZone: the handover file at ${safePath(path)} did not pass one check: ${checkText(check, requiredHeadings)}. Please fix that one thing and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`);
 
 export const M3 = ({ path, id }) => `You are continuing after a SmartZone context handover. Read ${safePath(path)} (handover-id ${safeId(id)}) and continue from its next steps, one item at a time, committing locally and never pushing.`;
 

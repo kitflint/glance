@@ -136,8 +136,10 @@ in the project root.
     source file.
 - **The copy:** once the file passes the content checks, a copy of it (up to its first 256 KB) is kept in the state
   folder, before the git check; its SHA-256 is kept when the handover passes.
-- **Requests:** if the file fails one check, SmartZone names that one check and asks once more. If it fails again, it
-  asks you.
+- **The request:** it names every required heading, asks for the `handover-id:` line first, and asks the session to keep
+  that first line whenever it changes the file later. Without that line the guard switches off for the project.
+- **If the file does not pass:** SmartZone asks once more. When headings are missing, that one message names all of them;
+  for any other check it names the check. If the file fails again, it asks you.
 
 ## Pause, resume, skip and now
 
