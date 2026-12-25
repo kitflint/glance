@@ -16,7 +16,7 @@ import {
 import { defaultHeadings, verifyHandover } from '../core/verify.mjs';
 import { handoverPathFor } from '../core/handover-path.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { M1, M10, M2, M3, M4, M5, M6 } from '../core/messages.mjs';
+import { M1, M10, M1Again, M2, M3, M4, M5, M6 } from '../core/messages.mjs';
 import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
 
@@ -91,10 +91,10 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   const out = { block: undefined, context: [], text: undefined };
   const requiredHeadings = project.requiredHeadings ?? defaultHeadings;
 
-  const perform = (sessionId, actions) => {
+  const perform = (sessionId, actions, handoverId) => {
     for (const a of actions) {
-      if (a.kind === 'block' && a.message === 'M1') out.block = M1({ tokens: a.tokens, handoverAt: a.handoverAt, path: path.rel, id: a.id, requiredHeadings });
-      else if (a.kind === 'block' && a.message === 'M2') out.block = M2({ path: path.rel, check: a.check, missing: a.missing, requiredHeadings });
+      if (a.kind === 'block' && a.message === 'M1') out.block = (a.again ? M1Again : M1)({ tokens: a.tokens, handoverAt: a.handoverAt, path: path.rel, id: a.id, requiredHeadings });
+      else if (a.kind === 'block' && a.message === 'M2') out.block = M2({ path: path.rel, check: a.check, missing: a.missing, id: handoverId, requiredHeadings });
       else if (a.kind === 'inject' && a.message === 'M3') out.context.push(M3({ path: path.rel, id: a.id }));
       else if (a.kind === 'inject' && a.message === 'M4') out.context.push(M4({ path: path.rel, oldSessionId: a.oldSessionId }));
       else if (a.kind === 'addContext' && a.message === 'M5') out.context.push(M5());
@@ -108,7 +108,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   };
   const apply = (sessionId, event, extra = {}) => {
     const r = applyEvent(folder, sessionId, event, { ...ctx, ...extra });
-    if (r.ok) perform(sessionId, r.actions);
+    if (r.ok) perform(sessionId, r.actions, r.guard.handoverId);
     return r;
   };
 

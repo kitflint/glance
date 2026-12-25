@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
 import { fixtures, tempState } from './helpers.mjs';
@@ -103,7 +103,7 @@ test('at most two blocks per handover, the second naming the failed check, then 
   const id = /handover-id: ([0-9a-f]{32})/.exec(m1.reason)[1];
   writeFileSync(join(s.root, 'HANDOVER.md'), handover(id).replace('## Commands', '## Things'));
   const m2 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30);
-  assert.equal(m2.reason, 'SmartZone: the handover file at HANDOVER.md did not pass one check: missing heading: Commands. Please fix that one thing and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.');
+  assert.equal(m2.reason, 'SmartZone: the handover file at HANDOVER.md did not pass one check: missing heading: Commands. Please fix that one thing and stop. The file needs "handover-id: ' + id + '" on its first line and these headings, each on its own line starting with "#": Current state, Next steps, Uncommitted changes, Commands, Open questions. This is the last automatic request; if it fails again, SmartZone will ask the person.');
   assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 40), {});
   assert.equal(readGuard(s.dir, A).state, 'FAILED');
 });
@@ -251,10 +251,77 @@ test('GML-S09 repair a: one M2 names all three missing headings, and the correct
   const id = /handover-id: ([0-9a-f]{32})/.exec(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2).reason)[1];
   writeFileSync(join(s.root, 'HANDOVER.md'), handover(id).replace('## Next steps', '## Plan').replace('## Commands', '## Things').replace('## Open questions', '## Else'));
   const m2 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30);
-  assert.equal(m2.reason, 'SmartZone: the handover file at HANDOVER.md did not pass: missing headings: Next steps; Commands; Open questions. Please fix this and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.');
+  assert.equal(m2.reason, 'SmartZone: the handover file at HANDOVER.md did not pass: missing headings: Next steps; Commands; Open questions. Please fix this and stop. The file needs "handover-id: ' + id + '" on its first line and these headings, each on its own line starting with "#": Current state, Next steps, Uncommitted changes, Commands, Open questions. This is the last automatic request; if it fails again, SmartZone will ask the person.');
   writeFileSync(join(s.root, 'HANDOVER.md'), handover(id));
   assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 40), {});
   assert.equal(readGuard(s.dir, A).state, 'CLEAR_PENDING');
+});
+
+const lastRequest = ' This is the last automatic request; if it fails again, SmartZone will ask the person.';
+const journalOf = (s) => readdirSync(join(s.dir, 'journal')).flatMap((n) => readFileSync(join(s.dir, 'journal', n), 'utf8').trim().split('\n').map((l) => JSON.parse(l).trigger));
+
+test('GML-S09, a lost M1: the correction is the whole request again with the same id, and a file written from it verifies', (t) => {
+  for (const old of [undefined, `handover-id: ${'e'.repeat(32)}\n\nfrom an earlier handover\n`]) {
+    const s = setup(t);
+    const file = join(s.root, 'HANDOVER.md');
+    if (old) { writeFileSync(file, old); utimesSync(file, new Date(base - 3600000), new Date(base - 3600000)); }
+    statusLine(s, A, 0);
+    writeRequest(s.dir, A, base);
+    const lost = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2); // cancelled: Claude Code never uses this output
+    const { handoverId, requestedAt } = readGuard(s.dir, A);
+    hook(s, s.env, { session_id: A, hook_event_name: 'UserPromptSubmit', prompt: 'go on' }, 60);
+    statusLine(s, A, 65, 331000);
+    const again = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 70);
+    assert.deepEqual(again, { decision: 'block', reason: lost.reason.replace('320K', '331K') + lastRequest });
+    assert.ok(again.reason.includes(`Put "handover-id: ${handoverId}" on the first line.`));
+    const g = readGuard(s.dir, A);
+    assert.deepEqual([g.state, g.blocks, g.handoverId, g.requestedAt], ['REQUESTED', 2, handoverId, requestedAt]);
+    writeFileSync(file, handover(/handover-id: ([0-9a-f]{32})/.exec(again.reason)[1]));
+    assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 80), {});
+    assert.equal(readGuard(s.dir, A).state, 'CLEAR_PENDING');
+    assert.deepEqual(journalOf(s), ['request file', 'M1 sent', 'M1 sent again', 'handover verified', 'claim written']);
+  }
+});
+
+test('GML-S09, a lost M1: the hook command itself prints the block with the whole request, and a third failed Stop asks the person', (t) => {
+  const s = setup(t);
+  const bin = join(import.meta.dirname, '..', 'bin', 'hook.mjs');
+  const nowS = () => Math.ceil((Date.now() - base) / 1000);
+  const print = (input) => {
+    const r = spawnSync(process.execPath, [bin], { input: JSON.stringify({ session_id: A, cwd: s.root, transcript_path: join(s.root, 'none.jsonl'), ...input }), env: { ...process.env, ...s.env }, windowsHide: true, timeout: 60000 });
+    assert.equal(r.status, 0);
+    return r.stdout.toString();
+  };
+  statusLine(s, A, nowS());
+  writeRequest(s.dir, A, Date.now());
+  const lost = JSON.parse(print({ hook_event_name: 'Stop', ...idle }));
+  statusLine(s, A, nowS() + 1);
+  const again = JSON.parse(print({ hook_event_name: 'Stop', ...idle }));
+  assert.deepEqual(again, { decision: 'block', reason: lost.reason + lastRequest });
+  assert.equal(print({ hook_event_name: 'Stop', stop_hook_active: true, ...idle }), '', 'no third block');
+  assert.equal(readGuard(s.dir, A).failedReason, 'handover not verified');
+});
+
+test('GML-S09: every other failed check gives the correction with the handover id and the headings, each text whole', (t) => {
+  const file = (id) => handover(id);
+  const cases = [
+    ['too short', (id) => `handover-id: ${id}\nshort\n`, ' one check: too short. Please fix that one thing and stop.'],
+    ['first line', () => handover('d'.repeat(32)), ' one check: first line is not the handover id. Please fix that one thing and stop.'],
+    ['one heading', (id) => file(id).replace('## Commands', '## Things'), ' one check: missing heading: Commands. Please fix that one thing and stop.'],
+    ['two headings', (id) => file(id).replace('## Commands', '## Things').replace('## Next steps', '## Plan'), ': missing headings: Next steps; Commands. Please fix this and stop.'],
+    ['git', file, ' one check: git operation in progress. Please fix that one thing and stop.', true],
+  ];
+  for (const [name, text, words, git] of cases) {
+    const s = setup(t);
+    statusLine(s, A, 0);
+    writeRequest(s.dir, A, base);
+    const id = /handover-id: ([0-9a-f]{32})/.exec(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2).reason)[1];
+    if (git) { mkdirSync(join(s.root, '.git')); writeFileSync(join(s.root, '.git', 'index.lock'), ''); }
+    writeFileSync(join(s.root, 'HANDOVER.md'), text(id));
+    const m2 = hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30);
+    assert.equal(m2.reason, `SmartZone: the handover file at HANDOVER.md did not pass${words} The file needs "handover-id: ${id}" on its first line and these headings, each on its own line starting with "#": Current state, Next steps, Uncommitted changes, Commands, Open questions.${lastRequest}`, name);
+    assert.deepEqual(journalOf(s), ['request file', 'M1 sent', 'M2 sent'], name);
+  }
 });
 
 const lostLine = 'guard off: the handover file does not start with "handover-id:"';

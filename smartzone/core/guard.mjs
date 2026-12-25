@@ -16,6 +16,8 @@ const endedPendingMs = 24 * 60 * minute; // row 27
 export const waitReasons = Object.freeze([
   'no token count yet', 'Claude Code did not report its background lists', 'background work is running', 'scheduled items are set',
 ]);
+/** Row 8: with these two checks nothing was written since the request, so the whole request is sent once more. */
+const nothingWritten = new Set(['missing file', 'not modified after the request']);
 const typing = new Set(['block', 'typeClear', 'typeM8', 'typeM9']);
 
 /** Section 5: the effective mode for one session at one hook call. Unknown levels are treated as Read. */
@@ -226,8 +228,11 @@ export function transition(guard, event, ctx = {}) {
           actions.push({ kind: 'writeClaim', id: g.handoverId });
         } else if (g.blocks === 1) { // row 8
           g.blocks = 2;
-          journal.push({ at, from: 'REQUESTED', to: 'REQUESTED', trigger: 'M2 sent', handoverId: g.handoverId });
-          actions.push({ kind: 'block', message: 'M2', check: v.check, ...(v.missing ? { missing: v.missing } : {}) });
+          const again = nothingWritten.has(v.check) && typeof ctx.tokens === 'number' && typeof ctx.handoverAt === 'number';
+          journal.push({ at, from: 'REQUESTED', to: 'REQUESTED', trigger: again ? 'M1 sent again' : 'M2 sent', handoverId: g.handoverId });
+          actions.push(again
+            ? { kind: 'block', message: 'M1', again, id: g.handoverId, tokens: ctx.tokens, handoverAt: ctx.handoverAt }
+            : { kind: 'block', message: 'M2', check: v.check, ...(v.missing ? { missing: v.missing } : {}) });
         } else fail('handover not verified'); // row 9
       }
       break;

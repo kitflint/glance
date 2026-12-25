@@ -44,10 +44,18 @@ export const M1 = ({ tokens, handoverAt, path, id, requiredHeadings }) => `${tok
   ? `SmartZone: the person has asked for a handover. This session has ${k(tokens)} tokens in context; its handover line is ${k(handoverAt)} (a rule of thumb).`
   : `SmartZone: this session has ${k(tokens)} tokens in context, past its handover line of ${k(handoverAt)} (a rule of thumb).`} Please write the handover file at ${safePath(path)} so a fresh session can continue without this conversation: current state, exact next steps, files changed and not yet committed, commands to rerun, and open questions. Use these headings, each on its own line starting with "#": ${headingsText(requiredHeadings)}. Put "handover-id: ${safeId(id)}" on the first line. Keep that first line whenever you change this file later; without it SmartZone's guard switches off for this project. If this project uses git, commit only the handover file, locally; never push. Then stop. This is an automatic request from SmartZone, not an error.`;
 
-/** M2. With two or more headings missing it names them all: there is only one correction, so one name is not enough. */
-export const M2 = ({ path, check, missing, requiredHeadings }) => (Array.isArray(missing) && missing.length > 1
-  ? `SmartZone: the handover file at ${safePath(path)} did not pass: missing headings: ${missingText(missing, requiredHeadings)}. Please fix this and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`
-  : `SmartZone: the handover file at ${safePath(path)} did not pass one check: ${checkText(check, requiredHeadings)}. Please fix that one thing and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`);
+const lastRequest = 'This is the last automatic request; if it fails again, SmartZone will ask the person.';
+
+/** M1 once more, in place of M2, when nothing was written since M1: the session may never have seen it (GML-S09, R363). */
+export const M1Again = (fields) => `${M1(fields)} ${lastRequest}`;
+
+/**
+ * M2. With two or more headings missing it names them all: there is only one correction, so one name is not enough. It
+ * also carries the handover id and the headings, because the session may never have seen M1 (GML-S09, R363).
+ */
+export const M2 = ({ path, check, missing, id, requiredHeadings }) => `SmartZone: the handover file at ${safePath(path)} did not pass${Array.isArray(missing) && missing.length > 1
+  ? `: missing headings: ${missingText(missing, requiredHeadings)}. Please fix this and stop.`
+  : ` one check: ${checkText(check, requiredHeadings)}. Please fix that one thing and stop.`} The file needs "handover-id: ${safeId(id)}" on its first line and these headings, each on its own line starting with "#": ${headingsText(requiredHeadings)}. ${lastRequest}`;
 
 export const M3 = ({ path, id }) => `You are continuing after a SmartZone context handover. Read ${safePath(path)} (handover-id ${safeId(id)}) and continue from its next steps, one item at a time, committing locally and never pushing. Keep the first line of that file as it is whenever you edit it.`;
 
