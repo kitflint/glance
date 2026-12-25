@@ -30,7 +30,7 @@ test('end to end: request, M1, verified handover, watcher /clear, M3 in the link
   w.hook(A, 'SessionEnd', { reason: 'clear' }, 36);
   assert.equal(w.guard(A).state, 'CLEARED');
   const m3 = w.hook(B, 'SessionStart', { source: 'clear' }, 37);
-  assert.equal(m3.hookSpecificOutput.additionalContext, `You are continuing after a SmartZone context handover. Read HANDOVER.md (handover-id ${id}) and continue from its next steps, one item at a time, committing locally and never pushing.`);
+  assert.equal(m3.hookSpecificOutput.additionalContext, `You are continuing after a SmartZone context handover. Read HANDOVER.md (handover-id ${id}) and continue from its next steps, one item at a time, committing locally and never pushing. Keep the first line of that file as it is whenever you edit it.`);
   assert.equal(existsSync(join(w.dir, 'claims', `${id}.claimed`)), true);
   assert.equal(w.guard(A).state, 'RESUMED');
 

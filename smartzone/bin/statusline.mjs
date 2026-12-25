@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { ingest } from '../core/ingest.mjs';
 import { readJsonPrivate, readPrivateBytes } from '../core/atomic.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
-import { defaultSettingsPath, readUserSettings } from '../core/settings.mjs';
+import { defaultSettingsPath, readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { guardNote, present } from '../core/format.mjs';
 import { leavingSoonNote } from '../core/cold.mjs';
 import { readGuard } from '../core/guard-store.mjs';
+import { sessionGuardOff } from '../core/handover-path.mjs';
 import { checkPrivate, stateFolder } from '../core/state-folder.mjs';
 
 const ownCommand = /smartzone[\\/]+bin[\\/]+statusline\.mjs/;
@@ -147,11 +148,11 @@ if (!input) {
     let ours;
     try {
       const profiles = loadProfiles(result.folder);
-      const { coolingMinutes } = readUserSettings(result.folder);
+      const user = readUserSettings(result.folder);
       const shared = claudeCodeProfile(profiles).sharedPrefix;
-      ours = present(result.record, { profiles, coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text
-        + leavingSoonNote(result.record, { profiles, user: readUserSettings(result.folder) })
-        + guardNote(readGuard(result.folder, result.record.sessionId), readUserSettings(result.folder).level);
+      ours = present(result.record, { profiles, coolingMinutes: user.coolingMinutes, sharedPrefix: shared, sharedPrefixUsable: false }).text
+        + leavingSoonNote(result.record, { profiles, user })
+        + guardNote(readGuard(result.folder, result.record.sessionId), user.level, sessionGuardOff(user, readProjectSettings(result.record.projectRoot), result.record));
     } catch { ours = 'SmartZone: No reading yet'; } // a bad state file never blanks the line (branch review)
     const previous = previousCommand(result.folder);
     const theirs = previous ? await runPrevious(previous, raw, result.record.projectRoot) : undefined;

@@ -4,13 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from './helpers.mjs'; // the real path (GML-S10 CI: Windows runner TEMP is an 8.3 short path)
 import { join } from 'node:path';
 import { fixtures, tempState } from './helpers.mjs';
 import { handleHook } from '../hooks/handle.mjs';
 import { ingest } from '../core/ingest.mjs';
 import { readGuard, writeRequest } from '../core/guard-store.mjs';
+import { nowCommand, statusText } from '../watcher/commands.mjs';
+import { requestHandover, sessionsView } from '../ui/view.mjs';
 import { writeJsonAtomic } from '../core/atomic.mjs';
 
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
@@ -75,7 +77,7 @@ test('a whole ask-mode cycle: request, M1, verified handover, /clear, M3 in the 
   hook(s, s.env, { session_id: A, hook_event_name: 'SessionEnd', reason: 'clear' }, 40);
   assert.equal(readGuard(s.dir, A).state, 'CLEARED');
   const m3 = hook(s, s.env, { session_id: B, hook_event_name: 'SessionStart', source: 'clear' }, 45);
-  assert.deepEqual(m3, { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `You are continuing after a SmartZone context handover. Read HANDOVER.md (handover-id ${id}) and continue from its next steps, one item at a time, committing locally and never pushing.` } });
+  assert.deepEqual(m3, { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `You are continuing after a SmartZone context handover. Read HANDOVER.md (handover-id ${id}) and continue from its next steps, one item at a time, committing locally and never pushing. Keep the first line of that file as it is whenever you edit it.` } });
   assert.equal(existsSync(join(s.dir, 'claims', `${id}.claimed`)), true);
   hook(s, s.env, { session_id: B, hook_event_name: 'Stop', stop_hook_active: false, ...idle }, 90);
   assert.equal(readGuard(s.dir, A).state, 'DONE');
@@ -252,4 +254,63 @@ test('GML-S09 repair a: one M2 names all three missing headings, and the correct
   writeFileSync(join(s.root, 'HANDOVER.md'), handover(id));
   assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 40), {});
   assert.equal(readGuard(s.dir, A).state, 'CLEAR_PENDING');
+});
+
+const lostLine = 'guard off: the handover file lost its "handover-id:" first line';
+const refusedNow = 'The guard is off for this project: its handover file does not start with "handover-id:". Put that first line back, then ask again. No request was written.';
+const tileOf = (s, sessionId, at) => sessionsView({ env: s.env, now: base + at * 1000 }).sessions.find((x) => x.id === sessionId);
+const requestFile = (s) => existsSync(join(s.dir, 'requests', `${A}.json`));
+
+test('GML-S09 repair d: a handover file without its first line: now, status and the strip say the guard is off, and no request is written', (t) => {
+  const s = setup(t);
+  writeFileSync(join(s.root, 'HANDOVER.md'), '# My own notes\n');
+  statusLine(s, A, 0);
+  for (const dryRun of [false, true]) assert.deepEqual(nowCommand(s.dir, A, { now: base + 1000, dryRun }), { ok: false, message: refusedNow });
+  assert.deepEqual(requestHandover({ env: s.env, sessionId: A, now: base + 1000 }), { ok: false, status: 409, message: refusedNow }, 'the strip button too');
+  assert.equal(requestFile(s), false);
+  assert.equal(tileOf(s, A, 1).guardText, lostLine);
+  assert.equal(tileOf(s, A, 1).canAsk, false);
+  // The first line is back: the words are gone at once, now works and the next Stop sends M1.
+  writeFileSync(join(s.root, 'HANDOVER.md'), handover('f'.repeat(32)));
+  assert.equal(tileOf(s, A, 2).guardText, null);
+  assert.equal(tileOf(s, A, 2).canAsk, true);
+  assert.equal(nowCommand(s.dir, A, { now: base + 2000 }).ok, true);
+  assert.equal(requestFile(s), true);
+  assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 3).decision, 'block');
+  assert.equal(statusText(s.dir).includes('guard off'), false);
+  // Lost again after M1: the hooks stay silent (rule 7.1), and the surfaces say why.
+  writeFileSync(join(s.root, 'HANDOVER.md'), '# Rewritten for my own task\n');
+  assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30), {});
+  assert.ok(statusText(s.dir).endsWith(` · ${lostLine}`), statusText(s.dir));
+  assert.equal(tileOf(s, A, 31).guardText, lostLine);
+});
+
+test('GML-S09 repair d: no guard-off words at level read, with the project off, for a headless session, or for a trusted personal path', (t) => {
+  const at = (options, user) => {
+    const s = setup(t, options);
+    if (user) writeJsonAtomic(s.dir, 'user.json', user(s));
+    writeFileSync(join(s.root, 'HANDOVER.md'), '# My own notes\n');
+    statusLine(s, A, 0);
+    return s;
+  };
+  for (const s of [at({ level: 'read' }), at({ project: { schema: 1, mode: 'off' } })]) {
+    assert.equal(tileOf(s, A, 1).guardText, null);
+    assert.match(nowCommand(s.dir, A, { now: base + 1000 }).message, /^The guard is off for this session \(Read level/);
+  }
+  const headless = setup(t);
+  writeFileSync(join(headless.root, 'HANDOVER.md'), '# My own notes\n');
+  hook(headless, headless.env, { session_id: A, hook_event_name: 'UserPromptSubmit' }, 0);
+  assert.equal(tileOf(headless, A, 1).guardText, null, 'no status line ran: headless');
+  const personal = at({}, (s) => ({ schema: 1, level: 'handover', handoverPaths: { [realpathSync.native(s.root)]: 'HANDOVER.md' } }));
+  assert.equal(tileOf(personal, A, 1).guardText, null, 'the person set this path');
+  assert.equal(nowCommand(personal.dir, A, { now: base + 1000 }).ok, true);
+  assert.equal(hook(personal, personal.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 2).decision, 'block');
+});
+
+test('GML-S09 repair d: any other refused path gives its reason to now and the short words to the strip', (t) => {
+  const s = setup(t, { project: { schema: 1, handoverPath: 'notes' } });
+  mkdirSync(join(s.root, 'notes'));
+  statusLine(s, A, 0);
+  assert.deepEqual(nowCommand(s.dir, A, { now: base + 1000 }), { ok: false, message: 'The guard is off for this project: the handover path was refused (the handover path holds another file). No request was written.' });
+  assert.equal(tileOf(s, A, 1).guardText, 'guard off: handover path refused');
 });

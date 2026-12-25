@@ -297,6 +297,16 @@ test('doctor reports in plain words, and the status line shows the manual instru
   assert.equal(guardNote({ ...g, state: 'FAILED', failedReason: 'clear not confirmed' }), ' · handover failed: clear not confirmed');
   assert.equal(guardNote({ ...g, state: 'FAILED', failedReason: 'anything else' }), '');
   assert.equal(guardNote(undefined), '');
+  // GML-S09 repair d: the guard-off words come before every other note, at level handover or auto only.
+  const lost = ' · guard off: the handover file lost its "handover-id:" first line';
+  for (const level of ['handover', 'auto']) {
+    assert.equal(guardNote(g, level, { firstLine: true, reason: 'x' }), lost);
+    assert.equal(guardNote(undefined, level, { firstLine: true, reason: 'x' }), lost);
+    assert.equal(guardNote(g, level, { firstLine: false, reason: 'C:\\secret' }), ' · guard off: handover path refused', 'no path in it');
+  }
+  assert.equal(guardNote(g, 'read', { firstLine: true, reason: 'x' }), ' · handover saved: type /clear');
+  writeFileSync(join(w.root, 'HANDOVER.md'), '# My own notes\n');
+  assert.match(doctorText(w.env, { platform: 'linux' }), /: the guard is off for this project because the handover path was refused \(the handover path holds another file\)\./);
 });
 
 test('doctor prints a plain Claude Code version as it is and an unusual one as unrecognised (R170 A16)', (t) => {

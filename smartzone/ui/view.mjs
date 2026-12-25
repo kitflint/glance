@@ -15,6 +15,7 @@ import { fill, noReading } from '../core/limits.mjs';
 import { claudeCodeProfile, loadProfiles, modelProfile } from '../core/profiles.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
 import { resolveHandoverPath } from '../core/verify.mjs';
+import { pathGuardOff, requestRefused, sessionGuardOff } from '../core/handover-path.mjs';
 import { verifiedHandover } from '../core/cold.mjs';
 import { guardNote } from '../core/format.mjs';
 
@@ -35,10 +36,10 @@ function readGuardFile(folder, sessionId) {
   return existsSync(path) ? readJsonPrivate(path) : undefined;
 }
 
-/** May the guard write a request for this session? (Read level or a project "off" means no.) */
-function canAsk(user, record) {
+/** Is the guard on for this session, its handover path aside? (Read level or a project "off" means no.) */
+function guardOn(user, project, record) {
   if (user.level === 'read' || record.ended || record.tool === 'codex') return false; // Codex: reader only (N2)
-  return readProjectSettings(record.projectRoot).mode !== 'off';
+  return project.mode !== 'off';
 }
 
 function popupFor(record, { cache, costs, user, guard, ask }) {
@@ -72,7 +73,8 @@ export function tileOf(record, { now, user, profiles, folder }) {
   const known = record.state !== noReading && record.tokens && record.limits?.compactAt && !isStale(record);
   const tokens = known ? record.tokens.context : null;
   const guard = folder ? readGuardFile(folder, record.sessionId) : undefined;
-  const ask = canAsk(user, record);
+  const project = readProjectSettings(record.projectRoot);
+  const ask = guardOn(user, project, record) && !pathGuardOff(user, project, record.projectRoot);
   const costs = known ? costReport({
     context: tokens, recache: record.cache.recacheTokensIfCold, ttl: ttlKey(record.cache.ttlSeconds) ?? '5m', model,
     fixed: claudeCodeProfile(profiles).fixed, showDollars: user.showDollars, now,
@@ -92,7 +94,7 @@ export function tileOf(record, { now, user, profiles, folder }) {
     cache: { state: cache.state, line: cacheLine(cache), minutesLeft: cache.minutesLeft ?? null, expiresAt: cache.minutesLeft ? record.cache.expiresAt : null, coolingMinutes: user.coolingMinutes },
     quiet: life.quiet, ended: !!record.ended,
     guard: guard?.state ?? null,
-    guardText: guardNote(guard, user.level).replace(/^ · /, '') || null, // GML-S08: the strip states the reason
+    guardText: guardNote(guard, user.level, sessionGuardOff(user, project, record)).replace(/^ · /, '') || null, // GML-S08: the strip states the reason
     canAsk: ask,
     popup: popup ?? null,
     dollars: costs?.dollars ?? null,
@@ -152,7 +154,10 @@ export function requestHandover({ env = process.env, sessionId, now = Date.now()
   const record = r.folder ? readJsonPrivate(join(r.folder, 'sessions', `${sessionId}.json`)) : undefined;
   if (record?.schema !== 1 || record.ended || lifeOf(record, now).quiet) return { ok: false, status: 404, message: 'That session is not running.' };
   const user = readUserSettings(r.folder);
-  if (!canAsk(user, record)) return { ok: false, status: 409, message: "SmartZone's guard is off for this session, so it cannot ask for a handover." };
+  const project = readProjectSettings(record.projectRoot);
+  if (!guardOn(user, project, record)) return { ok: false, status: 409, message: "SmartZone's guard is off for this session, so it cannot ask for a handover." };
+  const off = pathGuardOff(user, project, record.projectRoot);
+  if (off) return { ok: false, status: 409, message: requestRefused(off) };
   writeRequest(r.folder, sessionId, now);
   return { ok: true, message: 'Saved. SmartZone asks for the handover when the current turn ends; if the session is idle, send it any message.' };
 }

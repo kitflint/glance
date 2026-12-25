@@ -13,7 +13,8 @@ import { effectiveMode, needsVerification, usageEvent } from '../core/guard.mjs'
 import {
   applyEvent, claim, flushOutbox, listGuards, readGuard, requestLive, withdrawOldClaims,
 } from '../core/guard-store.mjs';
-import { defaultHeadings, projectPathAllowed, resolveHandoverPath, verifyHandover } from '../core/verify.mjs';
+import { defaultHeadings, verifyHandover } from '../core/verify.mjs';
+import { handoverPathFor } from '../core/handover-path.mjs';
 import { validSessionId } from '../core/ids.mjs';
 import { M1, M2, M3, M4, M5 } from '../core/messages.mjs';
 import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
@@ -57,17 +58,6 @@ const sessionFiles = (dir) => {
   try { return readdirSync(dir).filter((n) => n.endsWith('.json') && validSessionId(n.slice(0, -5))); } catch { return []; }
 };
 
-/** The handover path for this project (7.1): the person's own path is trusted; any other must be new or ours. */
-export function handoverPathFor(user, project, projectRoot) {
-  if (!projectRoot) return { ok: false, reason: 'project root unknown' };
-  const personal = typeof user.handoverPaths?.[projectRoot] === 'string' ? user.handoverPaths[projectRoot] : undefined;
-  const rel = personal ?? project.handoverPath ?? 'HANDOVER.md';
-  const where = resolveHandoverPath(projectRoot, rel);
-  if (!where.ok) return { ok: false, reason: where.reason };
-  if (!personal && !projectPathAllowed(where.path)) return { ok: false, reason: 'the handover path holds another file' };
-  return { ok: true, rel, full: where.path };
-}
-
 /**
  * Handles one hook input. Returns the JSON object to print, or {} for no output. `now` is an ISO time; `git` replaces
  * the git call in tests. Errors are the caller's to swallow: a hook must never fail a turn.
@@ -88,7 +78,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   });
   if (mode === 'off') return {};
   const path = handoverPathFor(user, project, record.projectRoot);
-  if (!path.ok) return {}; // a bad path turns the guard off for that project; doctor says why (GML-S07)
+  if (!path.ok) return {}; // a bad path turns the guard off for that project; every surface says why (core/handover-path.mjs)
 
   const known = record.state !== 'No reading yet' && record.tokens;
   const ctx = {

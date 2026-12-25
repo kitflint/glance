@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { readJsonPrivate } from '../core/atomic.mjs';
 import { validSessionId } from '../core/ids.mjs';
 import { applyEvent, listGuards, readGuard, writeRequest } from '../core/guard-store.mjs';
-import { handoverPathFor } from '../hooks/handle.mjs';
+import { pathGuardOff, requestRefused, sessionGuardOff } from '../core/handover-path.mjs';
+import { guardOffNote } from '../core/format.mjs';
 import { effectiveMode } from '../core/guard.mjs';
 import { claudeCodeProfile, loadProfiles } from '../core/profiles.mjs';
 import { readProjectSettings, readUserSettings } from '../core/settings.mjs';
@@ -31,11 +32,13 @@ export function findSession(folder, text) {
 
 export function statusText(folder) {
   const lines = [];
+  const user = readUserSettings(folder);
   for (const g of listGuards(folder)) {
     const r = readJsonPrivate(join(folder, 'sessions', `${g.sessionId}.json`));
     const name = r?.projectName ?? 'unknown project';
+    const off = r?.schema === 1 ? sessionGuardOff(user, readProjectSettings(r.projectRoot), r) : undefined;
     const extra = g.state === 'FAILED' ? ` (${g.failedReason})` : g.state === 'PAUSED' ? ` (was ${g.pausedFrom}${g.pauseReason === 'usage limit' ? ', usage limit' : ''})` : '';
-    lines.push(`${g.sessionId.slice(0, 8)}  ${name}  ${g.state}${extra}${g.handoverId ? `  handover ${g.handoverId.slice(0, 8)}` : ''}`);
+    lines.push(`${g.sessionId.slice(0, 8)}  ${name}  ${g.state}${extra}${g.handoverId ? `  handover ${g.handoverId.slice(0, 8)}` : ''}${off ? guardOffNote(off) : ''}`);
   }
   return lines.length ? lines.join('\n') : 'No guarded sessions yet.';
 }
@@ -66,6 +69,9 @@ export function nowCommand(folder, sessionText, { now = Date.now(), dryRun = fal
   const found = findSession(folder, sessionText);
   if (!found.ok) return found;
   if (modeFor(folder, found.record, platform) === 'off') return { ok: false, message: 'The guard is off for this session (Read level, or the project turned it off).' };
+  // A request nothing will act on is never written: the hooks stay silent while the handover path is refused (repair d).
+  const off = pathGuardOff(readUserSettings(folder), readProjectSettings(found.record.projectRoot), found.record.projectRoot);
+  if (off) return { ok: false, message: requestRefused(off) };
   if (dryRun) return { ok: true, message: 'Dry run: would ask for a handover at the next end of turn. Nothing was changed.' };
   writeRequest(folder, found.sessionId, now);
   return { ok: true, message: 'A handover will be asked for at the end of the current turn. The request lasts 30 minutes.' };
@@ -93,8 +99,8 @@ export function doctorText(env = process.env, { platform = process.platform, f1F
     const name = root.split(/[\\/]/).filter(Boolean).pop();
     for (const k of p.unknown) out.push(`${name}: unknown field "${k}" in .kitflint/smartzone.json is ignored.`);
     for (const b of p.bad) out.push(`${name}: ${b} in .kitflint/smartzone.json is not used.`);
-    const path = handoverPathFor(user, p, root);
-    if (!path.ok && user.level !== 'read') out.push(`${name}: the guard is off for this project because the handover path was refused (${path.reason}).`);
+    const off = pathGuardOff(user, p, root);
+    if (off && user.level !== 'read') out.push(`${name}: the guard is off for this project because the handover path was refused (${off.reason}).`);
   }
   return out.join('\n');
 }

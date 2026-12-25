@@ -43,7 +43,7 @@ export const M2 = ({ path, check, missing, requiredHeadings }) => (Array.isArray
   ? `SmartZone: the handover file at ${safePath(path)} did not pass: missing headings: ${missingText(missing, requiredHeadings)}. Please fix this and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`
   : `SmartZone: the handover file at ${safePath(path)} did not pass one check: ${checkText(check, requiredHeadings)}. Please fix that one thing and stop. This is the last automatic request; if it fails again, SmartZone will ask the person.`);
 
-export const M3 = ({ path, id }) => `You are continuing after a SmartZone context handover. Read ${safePath(path)} (handover-id ${safeId(id)}) and continue from its next steps, one item at a time, committing locally and never pushing.`;
+export const M3 = ({ path, id }) => `You are continuing after a SmartZone context handover. Read ${safePath(path)} (handover-id ${safeId(id)}) and continue from its next steps, one item at a time, committing locally and never pushing. Keep the first line of that file as it is whenever you edit it.`;
 
 export const M4 = ({ path, oldSessionId }) => {
   if (!validSessionId(oldSessionId)) throw new Error('refused: bad session id');

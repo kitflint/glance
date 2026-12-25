@@ -255,3 +255,20 @@ test('a stale reading dated a little in the future shows 0 min old, never a nega
     assert.doesNotMatch(text, /-\d+ min/);
   }
 });
+
+test('GML-S09 repair d: the status line says the guard is off while the handover file lacks its first line, and stops when it is back', (t) => {
+  const { dir, env } = tempState(t);
+  const project = join(dir, 'demo-widget');
+  mkdirSync(project);
+  const line = (level) => {
+    writeFileSync(join(dir, 'user.json'), JSON.stringify({ schema: 1, level }), { mode: 0o600 });
+    return run(env, input(project)).stdout.trim();
+  };
+  const words = ' · guard off: the handover file lost its "handover-id:" first line';
+  writeFileSync(join(project, 'HANDOVER.md'), '# My own notes\n');
+  const off = line('handover');
+  assert.ok(off.endsWith(words), off);
+  assert.equal(line('read').includes('guard off'), false);
+  writeFileSync(join(project, 'HANDOVER.md'), 'handover-id: 0123456789abcdef0123456789abcdef\n');
+  assert.equal(line('handover').includes('guard off'), false);
+});

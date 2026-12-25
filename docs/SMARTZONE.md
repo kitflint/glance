@@ -137,7 +137,14 @@ in the project root.
 - **The copy:** once the file passes the content checks, a copy of it (up to its first 256 KB) is kept in the state
   folder, before the git check; its SHA-256 is kept when the handover passes.
 - **The request:** it names every required heading, asks for the `handover-id:` line first, and asks the session to keep
-  that first line whenever it changes the file later. Without that line the guard switches off for the project.
+  that first line whenever it changes the file later. The resume message asks the new session for the same.
+- **If the first line is lost:** SmartZone takes the file for one it did not write, never overwrites it, and switches the
+  guard off for that project.
+  - The status line, the strip and `status` then say "guard off: the handover file lost its "handover-id:" first line".
+    `now` and the strip's button refuse and write no request.
+  - Put the line back, with any id after `handover-id:`, and the guard works again at once.
+  - If the path itself is refused for another reason, the words are "guard off: handover path refused"; `now` and
+    `doctor` give the reason.
 - **If the file does not pass:** SmartZone asks once more. When headings are missing, that one message names all of them;
   for any other check it names the check. If the file fails again, it asks you.
 

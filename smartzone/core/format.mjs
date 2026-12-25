@@ -60,6 +60,8 @@ export function planText(record) {
   return parts.join(' · ');
 }
 
+export const guardOffNote = (off) => (off.firstLine ? ' · guard off: the handover file lost its "handover-id:" first line' : ' · guard off: handover path refused');
+
 const failReasons = new Set(['handover not verified', 'clear not confirmed', 'no new session linked', 'ended before the clear', 'cleared before a handover was verified']);
 
 /**
@@ -67,8 +69,12 @@ const failReasons = new Set(['handover not verified', 'clear not confirmed', 'no
  * Auto reads the same as Handover: the watcher often cannot type (Windows until the GML-08 fix, macOS, no watcher
  * running, a busy terminal), so the person is always told what to type; if the watcher types first, the line goes
  * sooner (branch review C1).
+ *
+ * `off` comes from sessionGuardOff: the handover path has switched the guard off. It replaces every other note, because
+ * no hook acts for the project until it is put right (GML-S09 repair d). It carries no path and no file text.
  */
-export function guardNote(guard, level) {
+export function guardNote(guard, level, off) {
+  if (off && (level === 'handover' || level === 'auto')) return guardOffNote(off);
   if (!guard) return '';
   if (guard.state === 'CLEAR_PENDING') return ' · handover saved: type /clear';
   if (guard.state === 'ENDED_PENDING') return ' · handover saved';
