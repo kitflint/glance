@@ -16,7 +16,7 @@ import {
 import { defaultHeadings, verifyHandover } from '../core/verify.mjs';
 import { handoverPathFor } from '../core/handover-path.mjs';
 import { validSessionId } from '../core/ids.mjs';
-import { M1, M10, M1Again, M2, M3, M4, M5, M6 } from '../core/messages.mjs';
+import { M1, M10, M11, M1Again, M2, M3, M4, M5, M6 } from '../core/messages.mjs';
 import { handoverLine } from '../core/format.mjs';
 import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
@@ -87,7 +87,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   const ctx = {
     mode, tokens: known ? record.tokens.context : null,
     handoverAt: record.lines?.handoverAt?.value, overdueAt: record.lines?.overdueAt?.value,
-    requestLive: live, requestAt: live ? readJsonPrivate(join(folder, 'requests', `${sid}.json`), 1024)?.at : undefined, newId: () => randomBytes(16).toString('hex'),
+    noteAtLine: user.noteAtHandoverLine, requestLive: live, requestAt: live ? readJsonPrivate(join(folder, 'requests', `${sid}.json`), 1024)?.at : undefined, newId: () => randomBytes(16).toString('hex'),
   };
   const out = { block: undefined, context: [], text: undefined };
   const requiredHeadings = project.requiredHeadings ?? defaultHeadings;
@@ -100,6 +100,7 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
       else if (a.kind === 'inject' && a.message === 'M4') out.context.push(M4({ path: path.rel, oldSessionId: a.oldSessionId }));
       else if (a.kind === 'addContext' && a.message === 'M5') out.context.push(M5());
       else if (a.kind === 'addContext' && a.message === 'M10') out.context.push(M10());
+      else if (a.kind === 'addContext' && a.message === 'M11') out.context.push(M11());
       // M6 goes out only with the person's setting preCompactNote, off by default: no live session has confirmed it yet.
       // Claude Code uses a PreCompact hook's plain stdout as instructions for the summary (its hooks page, 26 December 2026).
       else if (a.kind === 'addInstruction' && a.message === 'M6' && user.preCompactNote) out.text = M6({ path: path.rel });

@@ -1,4 +1,4 @@
-// The exact injected messages M1 to M10 (contract section 11). Only the handover path (after the 7.1 rules), the
+// The exact injected messages M1 to M11 (contract section 11). Only the handover path (after the 7.1 rules), the
 // handover id, the required headings (validated in settings.mjs), the old session id and numbers worked out by the core
 // vary. No state-folder path is ever put here.
 import { validHandoverId, validSessionId } from './ids.mjs';
@@ -81,3 +81,6 @@ export const M9 = () => 'Please write the handover now.';
 
 /** M10: the person has asked for a handover and the session is past its line, but its turn goes on (GML-S09 finding b). */
 export const M10 = () => 'SmartZone: the person has asked for a handover, and this session is past its handover line. Please finish the step you are in, leave the files in a safe state, and end this turn without starting the next step. SmartZone will then ask for the handover file. This is an automatic note from SmartZone, not an error.';
+
+/** M11: past the handover line inside a turn and nobody has asked; only with noteAtHandoverLine on (GML-S09, R394 part 2). */
+export const M11 = () => 'SmartZone: this session is past its handover line. Finish the step you are in, leave the files in a safe state and end this turn. Tell the person that a handover is due.';

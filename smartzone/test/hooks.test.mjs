@@ -11,10 +11,11 @@ import { fixtures, tempState } from './helpers.mjs';
 import { handleHook } from '../hooks/handle.mjs';
 import { ingest } from '../core/ingest.mjs';
 import { readGuard, writeRequest } from '../core/guard-store.mjs';
-import { M10, M6 } from '../core/messages.mjs';
+import { M10, M11, M6 } from '../core/messages.mjs';
 import { nowCommand, statusText } from '../watcher/commands.mjs';
 import { requestHandover, sessionsView } from '../ui/view.mjs';
 import { writeJsonAtomic } from '../core/atomic.mjs';
+import { readProjectSettings } from '../core/settings.mjs';
 
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const B = 'bbbbbbbb-0000-4000-8000-00000000000b';
@@ -505,6 +506,37 @@ test('GML-S09 finding b: a tool call of a session past the line with a live requ
   assert.deepEqual(tool(5), {}, 'once per request');
   assert.equal(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', ...idle }, 6).decision, 'block', 'M1 follows at the end of the turn');
   assert.deepEqual(triggers(s), ['M10 sent', 'request file', 'M1 sent']);
+});
+
+test('GML-S09 note at the line: through the hook, once, only with the person\'s own setting; a project file with it changes nothing', (t) => {
+  const field = { noteAtHandoverLine: true };
+  const start = (user, project, tokens = 249959) => {
+    const s = setup(t, project ? { project: { schema: 1, ...project } } : {});
+    writeJsonAtomic(s.dir, 'user.json', { schema: 1, level: 'handover', ...user });
+    statusLine(s, A, 0, tokens);
+    return s;
+  };
+  const tool = (s, at, over = {}) => hook(s, s.env, { session_id: A, hook_event_name: 'PostToolUse', tool_name: 'Bash', ...over }, at);
+  const note = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: M11() } };
+  for (const level of ['handover', 'auto']) {
+    const s = start({ ...field, level });
+    assert.deepEqual(tool(s, 1, { agent_id: 'a1' }), {}, 'helpers are skipped');
+    assert.deepEqual(tool(s, 2), note, level);
+    assert.deepEqual(tool(s, 3), {}, 'once');
+    assert.deepEqual(triggers(s), ['M11 sent']);
+  }
+  assert.deepEqual(tool(start(field, null, 239000), 1), {}, 'below the line');
+  assert.deepEqual(tool(start({}), 1), {}, 'off by default');
+  assert.deepEqual(tool(start({ noteAtHandoverLine: 'true' }), 1), {}, 'only the JSON value true');
+  const byProject = start({}, field);
+  assert.deepEqual(tool(byProject, 1), {}, 'a project file cannot turn it on');
+  assert.deepEqual(readProjectSettings(byProject.root).unknown, ['noteAtHandoverLine'], 'and doctor names the field as ignored');
+  assert.deepEqual(tool(start(field, { noteAtHandoverLine: false }), 1), note, 'nor off: the field is ignored');
+  assert.deepEqual(tool(start({ ...field, level: 'read' }), 1), {}, 'Read level');
+  const headless = setup(t);
+  writeJsonAtomic(headless.dir, 'user.json', { schema: 1, level: 'handover', ...field });
+  writeFileSync(join(headless.root, 'none.jsonl'), JSON.stringify({ type: 'assistant', timestamp: iso(1), message: { model: 'claude-opus-5-5', usage: { input_tokens: 2, cache_creation_input_tokens: 250, cache_read_input_tokens: 249707 } } }) + '\n');
+  assert.deepEqual(tool(headless, 2), {}, 'headless');
 });
 
 // M6 on PreCompact (GML-S09 line 6): only with the personal setting preCompactNote, and as plain text, which Claude Code

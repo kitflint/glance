@@ -24,6 +24,7 @@ export function readUserSettings(stateFolderPath) {
     notices: usable.notices === true,
     showDollars: usable.showDollars === true,
     preCompactNote: usable.preCompactNote === true, // M6 on PreCompact: off unless the person sets the JSON value true
+    noteAtHandoverLine: usable.noteAtHandoverLine === true, // M11 (row 29): the same; a project file cannot set it
     // A handover path the person sets for a project root is trusted (7.1); keys are canonical project roots.
     handoverPaths: usable.handoverPaths && typeof usable.handoverPaths === 'object' ? usable.handoverPaths : {},
   };

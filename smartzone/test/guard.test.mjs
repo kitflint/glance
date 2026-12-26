@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { effectiveMode, leavingSoon, needsVerification, newGuard, transition } from '../core/guard.mjs';
-import { M1, M10, M1Again, M2, M3, M4, M7, checkText, headingsText } from '../core/messages.mjs';
+import { M1, M10, M11, M1Again, M2, M3, M4, M7, checkText, headingsText } from '../core/messages.mjs';
 import { defaultHeadings } from '../core/verify.mjs';
 import { guardNote } from '../core/format.mjs';
 
@@ -540,4 +540,86 @@ test('GML-S09 finding b: M5 comes once before a compaction and once after it, in
     assert.deepEqual(second.actions, M5sent, g.state);
     assert.deepEqual(transition(second.guard, tool(6), over).actions, [], g.state);
   }
+});
+
+// Row 29 (GML-S09, R394 part 2, choice 1): the note at the handover line when nobody has asked, only with the person's setting.
+const noting = { ...ask, noteAtLine: true };
+const M11sent = [{ kind: 'addContext', message: 'M11' }];
+
+test('GML-S09 note at the line: its words, and off by default', () => {
+  assert.equal(M11(), 'SmartZone: this session is past its handover line. Finish the step you are in, leave the files in a safe state and end this turn. Tell the person that a handover is due.');
+  for (const noteAtLine of [undefined, false, 'true', 1]) {
+    const r = transition(at('ARMED'), tool(1), { ...ask, noteAtLine });
+    assert.deepEqual([r.actions, r.journal], [[], []], String(noteAtLine));
+  }
+});
+
+test('GML-S09 note at the line: one note at the first tool call past the line, and once more after a compaction', () => {
+  assert.deepEqual(transition(at('ARMED'), tool(1), { ...noting, tokens: 299999 }).actions, [], 'one below the line');
+  assert.deepEqual(transition(at('ARMED'), tool(1), { ...noting, tokens: null }).actions, [], 'no token count');
+  const old = at('ARMED'); delete old.lineNoted; // a guard file written before this version
+  for (const g of [at('ARMED'), old]) {
+    for (const ctx of [noting, { ...auto, noteAtLine: true }]) {
+      const r = transition(g, tool(1), { ...ctx, tokens: 300000 });
+      assert.deepEqual(r.actions, M11sent);
+      assert.deepEqual(r.journal, [{ at: s(1), from: 'ARMED', to: 'ARMED', trigger: 'M11 sent', handoverId: null }]);
+      assert.deepEqual(transition(r.guard, tool(2), ctx).actions, []);
+      const nextTurn = run(r.guard, [[{ type: 'Stop', at: s(3), ...idle }, noting], [{ type: 'UserPromptSubmit', at: s(4) }, noting], [tool(5), noting]]);
+      assert.deepEqual(nextTurn.actions, [], 'not again in the next turn');
+      const compacted = transition(r.guard, { type: 'PostCompact', at: s(6) }, noting).guard;
+      assert.deepEqual(transition(compacted, tool(7), noting).actions, M11sent, 'once more after a compaction');
+    }
+  }
+});
+
+test('GML-S09 note at the line: with a live request M10 and never both; past the overdue line only M5', () => {
+  const withRequest = { ...asked, noteAtLine: true };
+  const m10 = transition(at('ARMED'), tool(1), withRequest);
+  assert.deepEqual(m10.actions, M10sent);
+  assert.deepEqual(transition(m10.guard, tool(2), withRequest).actions, []);
+  assert.deepEqual(transition(m10.guard, tool(2000), noting).actions, [], 'the request ran out: still no second note');
+  const noted = transition(at('ARMED'), tool(1), noting).guard;
+  assert.deepEqual(transition(noted, tool(2), { ...withRequest, requestAt: s(1) }).actions, M10sent, 'a request made after the note gets its M10 as before');
+  const over = { ...noting, tokens: 340000 };
+  const m5 = transition(at('ARMED'), tool(1), over);
+  assert.deepEqual(m5.actions, M5sent);
+  assert.deepEqual(transition(m5.guard, tool(2), over).actions, []);
+  assert.deepEqual(transition(noted, tool(2), over).actions, M5sent, 'M5 still comes after the note');
+});
+
+test('GML-S09 note at the line: none after M1, with a saved or failed handover, while paused, or at Read level, headless or Codex', () => {
+  const none = (guard, ctx, why) => { const r = transition(guard, tool(20), ctx); assert.deepEqual([r.actions, r.journal], [[], []], why); };
+  none(at('REQUESTED', { blocks: 1, handoverId: hid, askedAt: s(0) }), noting, 'M1 sent: the session is writing its handover');
+  none(verifiedGuard(), noting, 'handover saved');
+  none(at('FAILED', { failedReason: 'handover not verified' }), noting, 'handover failed');
+  none(at('PAUSED', { pausedFrom: 'ARMED', pauseReason: 'person' }), noting, 'paused');
+  const level = { level: 'handover' };
+  for (const [why, over] of [['read', { level: 'read' }], ['headless', { headless: true }], ['codex', { tool: 'codex' }], ['project off', { projectMode: 'off' }]]) {
+    none(at('ARMED'), { ...noting, mode: effectiveMode({ ...level, ...over }) }, why);
+  }
+});
+
+test('GML-S09 note at the line: the two big turns of day four (R389, part d) replayed', () => {
+  // [tokens at the answer, its tool calls]; the first row of each turn is the answer before the table's first row.
+  const turn1 = [[218765, 1], [249959, 7], [316188, 3], [358396, 3]];
+  const afterCompaction = [[103077, 1]];
+  const turn2 = [[224188, 1], [242525, 1], [264645, 1], [286555, 1], [308836, 1], [310210, 2], [327233, 1], [330816, 1], [334781, 1], [348168, 1], [349515, 1]];
+  const replay = (noteAtLine) => {
+    let g = at('ARMED'), n = 0;
+    const sent = [];
+    const ctx = (tokens) => ({ ...ask, noteAtLine, tokens, handoverAt: 240000, overdueAt: 337000 });
+    const send = (event, tokens) => { const r = transition(g, { at: s(n += 1), ...event }, ctx(tokens)); g = r.guard; sent.push(...r.actions.filter((a) => a.kind === 'addContext').map((a) => [a.message, tokens])); };
+    const answers = (rows) => { for (const [tokens, calls] of rows) for (let i = 0; i < calls; i += 1) send({ type: 'PostToolUse' }, tokens); };
+    send({ type: 'UserPromptSubmit' }, 0);
+    answers(turn1);
+    send({ type: 'PreCompact' }, 364339); send({ type: 'PostCompact' }, null);
+    answers(afterCompaction);
+    send({ type: 'Stop', ...idle }, 106858);
+    send({ type: 'UserPromptSubmit' }, 106858);
+    answers(turn2);
+    send({ type: 'Stop', ...idle }, 351680);
+    return sent;
+  };
+  assert.deepEqual(replay(true), [['M11', 249959], ['M5', 358396], ['M11', 242525], ['M5', 348168]]);
+  assert.deepEqual(replay(false), [['M5', 358396], ['M5', 348168]], 'off: as on the day');
 });

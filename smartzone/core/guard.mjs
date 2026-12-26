@@ -59,6 +59,7 @@ export function newGuard(sessionId) {
     claudePid: null, newSessionId: null, newSessionTurnAt: null, unverified: false, failedReason: null,
     pausedFrom: null, pauseUntil: null, pauseReason: null, skipped: false, lastStopFailureAt: null,
     askedAt: null, m10For: null, // the person's request under way (its own time), and the last request M10 was sent for
+    lineNoted: false, // M5, M10 or M11 has gone out since the last compaction, so M11 does not
   };
 }
 
@@ -106,8 +107,8 @@ function openRequest(g, ctx) {
 const before = (a, b) => (a ?? -Infinity) < (b ?? -Infinity);
 
 /**
- * ctx: { mode: 'off'|'ask'|'auto', tokens, handoverAt, overdueAt, requestLive, requestAt, newId(), verification }.
- * `requestAt` is the live request's own time (ms).
+ * ctx: { mode: 'off'|'ask'|'auto', tokens, handoverAt, overdueAt, requestLive, requestAt, noteAtLine, newId(), verification }.
+ * `requestAt` is the live request's own time (ms). `noteAtLine` is the person's setting noteAtHandoverLine (row 29).
  * `verification` is { ok } or { ok: false, check, missing? } or { wait: true } and is needed only when needsVerification().
  * Returns { guard, actions, journal } with a new guard object; the input is never changed.
  */
@@ -303,20 +304,27 @@ export function transition(guard, event, ctx = {}) {
     case 'PreCompact': actions.push({ kind: 'addInstruction', message: 'M6' }); break; // row 21
     case 'PostCompact': // row 22
       g.m5Sent = false; // the session starts small again, so M5 may come once more (row 25)
+      g.lineNoted = false; // and M11 (row 29)
       if (g.state === 'REQUESTED') { go('ARMED', 'compacted'); resetHandover(g); }
       break;
     case 'StopFailure': g.lastStopFailureAt = at; break; // row 23
-    case 'PostToolUse': { // row 25, then row 28: one note inside the turn, M5 first; neither ever blocks
+    case 'PostToolUse': { // rows 25, 28 and 29: at most one note at a tool call, M5 first; none ever blocks
       const asked = openRequest(g, ctx);
       const past = (line) => typeof ctx.tokens === 'number' && typeof line === 'number' && ctx.tokens >= line;
       if (past(ctx.overdueAt) && !g.m5Sent) {
         g.m5Sent = true;
+        g.lineNoted = true;
         if (asked !== undefined) g.m10For = asked; // M5 already asks for the end of the turn
         actions.push({ kind: 'addContext', message: 'M5' });
       } else if (asked !== undefined && g.m10For !== asked && past(ctx.handoverAt)) {
         g.m10For = asked;
+        g.lineNoted = true;
         journal.push({ at, from: g.state, to: g.state, trigger: 'M10 sent', handoverId: g.handoverId });
         actions.push({ kind: 'addContext', message: 'M10' });
+      } else if (ctx.noteAtLine === true && g.state === 'ARMED' && asked === undefined && !g.lineNoted && past(ctx.handoverAt) && !past(ctx.overdueAt)) {
+        g.lineNoted = true; // row 29: nobody has asked. After M1 or a saved handover it would be wrong, so only ARMED
+        journal.push({ at, from: g.state, to: g.state, trigger: 'M11 sent', handoverId: g.handoverId });
+        actions.push({ kind: 'addContext', message: 'M11' });
       }
       break;
     }

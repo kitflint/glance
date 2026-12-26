@@ -48,7 +48,9 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
 - **Long turns.** SmartZone checks the lines at the end of a turn, so one long turn can run past them.
   - Once you have asked for a handover and the session is past its handover line, SmartZone adds one note after the
     session's next tool call and asks it to end the turn. The handover is then asked for as usual. The note never blocks
-    anything, and without a request from you it is not sent.
+    anything, and without a request from you it is not sent, unless you set `"noteAtHandoverLine": true` in
+    `user.json`. Then one such note is sent at the first tool call past the handover line, once until the next
+    compaction, also when nobody asked. It is off by default because it can end a turn that nobody is watching.
   - One turn that reads a lot can pass both lines and be compacted by Claude Code before a handover. In the trial one
     turn went from 249,959 to 316,188 and then to 358,396 tokens, and Claude Code compacted it at 364,339. The note
     SmartZone sends at the overdue line, whether or not you asked for a handover, came one step before that.
