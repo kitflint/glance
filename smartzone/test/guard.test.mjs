@@ -599,6 +599,21 @@ test('GML-S09 note at the line: none after M1, with a saved or failed handover, 
   }
 });
 
+test('GML-S09 note at the line: none after a skip until the next session start; M5 and M10 as before', () => {
+  const skipped = transition(at('ARMED'), { type: 'skip', at: s(1) }, noting).guard;
+  assert.deepEqual([skipped.state, skipped.skipped], ['ARMED', true]);
+  const quiet = transition(skipped, tool(2), noting);
+  assert.deepEqual([quiet.actions, quiet.journal], [[], []]);
+  assert.equal(quiet.guard.lineNoted, false, 'a note that was not sent is not marked as sent');
+  const started = transition(quiet.guard, { type: 'SessionStart', at: s(3), source: 'resume' }, noting).guard;
+  assert.equal(started.skipped, false);
+  const again = transition(started, tool(4), noting);
+  assert.deepEqual(again.actions, M11sent, 'after a session start it comes again');
+  assert.deepEqual(again.journal.map((j) => j.trigger), ['M11 sent']);
+  assert.deepEqual(transition(skipped, tool(2), { ...noting, tokens: 340000 }).actions, M5sent, 'M5 does not ask about the mark');
+  assert.deepEqual(transition(skipped, tool(2), { ...asked, noteAtLine: true, requestAt: s(2) }).actions, M10sent, 'nor does M10');
+});
+
 test('GML-S09 note at the line: the two big turns of day four (R389, part d) replayed', () => {
   // [tokens at the answer, its tool calls]; the first row of each turn is the answer before the table's first row.
   const turn1 = [[218765, 1], [249959, 7], [316188, 3], [358396, 3]];

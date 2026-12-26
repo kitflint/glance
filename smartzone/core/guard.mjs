@@ -321,8 +321,8 @@ export function transition(guard, event, ctx = {}) {
         g.lineNoted = true;
         journal.push({ at, from: g.state, to: g.state, trigger: 'M10 sent', handoverId: g.handoverId });
         actions.push({ kind: 'addContext', message: 'M10' });
-      } else if (ctx.noteAtLine === true && g.state === 'ARMED' && asked === undefined && !g.lineNoted && past(ctx.handoverAt) && !past(ctx.overdueAt)) {
-        g.lineNoted = true; // row 29: nobody has asked. After M1 or a saved handover it would be wrong, so only ARMED
+      } else if (ctx.noteAtLine === true && g.state === 'ARMED' && asked === undefined && !g.lineNoted && !g.skipped && past(ctx.handoverAt) && !past(ctx.overdueAt)) {
+        g.lineNoted = true; // row 29: nobody has asked. After M1 or a saved handover it would be wrong, so only ARMED; after a skip the person has said no
         journal.push({ at, from: g.state, to: g.state, trigger: 'M11 sent', handoverId: g.handoverId });
         actions.push({ kind: 'addContext', message: 'M11' });
       }

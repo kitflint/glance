@@ -4,8 +4,8 @@ SmartZone is the session meter inside Glance. It shows how large each Claude Cod
 cache is still warm, and what the next message is likely to cost. When you allow it, it also helps you hand a long
 session over to a fresh one.
 
-- **Status:** SmartZone is not part of the v0.2.0 release. It is a preview for private use, and its acceptance is still
-  open.
+- **Status:** SmartZone is not part of the v0.2.0 release. It is a preview for private use; a public launch has not
+  been decided.
 - **What it never does:** it never sends a message to keep a cache warm, and it never makes a network call.
 - **What it reads and keeps:** it reads Claude Code's session log only for token counts, and its records hold no
   prompt or reply text. When a handover file passes its content checks, a copy of it (up to its first 256 KB) is kept
@@ -49,8 +49,10 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
   - Once you have asked for a handover and the session is past its handover line, SmartZone adds one note after the
     session's next tool call and asks it to end the turn. The handover is then asked for as usual. The note never blocks
     anything, and without a request from you it is not sent, unless you set `"noteAtHandoverLine": true` in
-    `user.json`. Then one such note is sent at the first tool call past the handover line, once until the next
-    compaction, also when nobody asked. It is off by default because it can end a turn that nobody is watching.
+    `user.json`. Then SmartZone adds a note at the first tool call past the handover line, also when nobody
+    asked, once until the next compaction: it asks the session to finish its step, end the turn and tell you that a
+    handover is due. It is not sent after `smartzone skip`. It is off by default because it can end a turn that nobody
+    is watching.
   - One turn that reads a lot can pass both lines and be compacted by Claude Code before a handover. In the trial one
     turn went from 249,959 to 316,188 and then to 358,396 tokens, and Claude Code compacted it at 364,339. The note
     SmartZone sends at the overdue line, whether or not you asked for a handover, came one step before that.
@@ -234,9 +236,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
     and a saved handover alone does not make it do so. After two of the three handovers of 26 December 2026 the line did
     not show "handover saved: type /clear" while it was watched (28 and 5 seconds), but `smartzone status` was right at
     once. If you wait for a handover and the line does not change, run `smartzone status`: `CLEAR_PENDING` means that
-    the handover is saved and you can type `/clear`. From the next version SmartZone also asks Claude Code to show the
-    line "SmartZone: handover saved: type /clear" at the end of that turn; whether Claude Code shows it there has not
-    been seen in a live session yet.
+    the handover is saved and you can type `/clear`. SmartZone also asks Claude Code to show the line "SmartZone:
+    handover saved: type /clear" at the end of that turn; whether Claude Code shows it there has not been seen in a
+    live session yet.
 - **A resume line that could not be typed:** in Auto, if the new session has not started a turn by itself, the watcher
   types "Continue from the handover." into it once, between three and fifteen minutes after the `/clear`. If it cannot
   type safely at that moment (for example the terminal is busy, the session is paused or a usage limit is reached), it
