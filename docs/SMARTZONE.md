@@ -49,12 +49,20 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
   - Once you have asked for a handover and the session is past its handover line, SmartZone adds one note after the
     session's next tool call and asks it to end the turn. The handover is then asked for as usual. The note never blocks
     anything, and without a request from you it is not sent.
+  - One turn that reads a lot can pass both lines and be compacted by Claude Code before a handover. In the trial one
+    turn went from 249,959 to 316,188 and then to 358,396 tokens, and Claude Code compacted it at 364,339. The note
+    SmartZone sends at the overdue line, whether or not you asked for a handover, came one step before that.
   - Shorter tasks keep a large session inside its lines.
+- **Time limit of the hooks.** Each SmartZone hook has a time limit of 5 seconds. On a very busy computer Claude Code
+  can cancel a hook run that takes longer. SmartZone then misses that one moment, and most things are caught up at the
+  next hook. A note inside a long turn, a cold-resume hold or the first message after /clear can be lost this way. If
+  a new session after /clear does not start from the handover, tell it to read the handover file.
 - **Turning Auto on.** `install` sets Read or Handover only. For Auto, set `"level": "auto"` and
   `"autoProjects": ["<the project's real path>"]` in `user.json` in the state folder, then run `smartzone watch`. The
   path must match the folder exactly as the system resolves it.
   - For now Auto can type only on Linux inside tmux, and that has not yet been shown on a real Claude Code screen. On
-    Windows and macOS, sessions stay in ask mode.
+    Windows and macOS, sessions stay in ask mode. The December 2026 trial ran on Windows in ask mode and did not use
+    Auto or tmux.
   - Even at Auto, the guard does not ask for a handover by itself: you still request one with `smartzone now` or the
     strip's button. Auto only means the watcher may type `/clear` and the resume line after that.
 - **Off.** The guard is always off for Read level, for Codex and for headless runs (`claude -p`).
@@ -78,6 +86,11 @@ The meter always shows a word, never colour alone. T is the tokens the next requ
   - A line you set in `user.json` is also labelled **Rule of thumb**.
   - Every line is capped below the point where Claude Code compacts by itself, and the meter says when a line was capped
     and by what.
+  - In the trial, Claude Code once compacted an idle session far below that point (Claude Code 2.1.354), and the
+    handover on offer was gone. So take an offered handover soon.
+  - In the trial (Claude Code 2.1.354 and 2.1.358), Claude Code compacted at about 359K, 364K and 370K by its own
+    figures, and sessions reached 351K to 360K without compacting. The 367K point is an estimate; that is why the
+    overdue line sits 30K below it.
 - **Fill:** the bar is measured against that compaction point, not against the whole model window.
 
 ## The cache line and costs
@@ -92,7 +105,8 @@ my-project  118K ▰▰▱▱▱ Efficient · Warm: 50 min left · next 1×
   - **Warm: N min left** while more than 10 minutes remain;
   - **Cooling: N min left** for the last 10 minutes;
   - **Cold** after expiry.
-  - The countdown is exact, because Claude Code reports when its cache expires.
+  - The countdown uses the expiry time Claude Code itself reports. In the trial it agreed with the session log within
+    one minute at all thirteen handovers. The Cooling state was not seen in the trial.
   - A model switch, a compaction, adding or removing an MCP server, a Claude Code upgrade or switching fast mode also
     resets the cache. SmartZone sees a model switch, a compaction, an upgrade and fast mode, and shows Cold (the
     meter also gives the reason). It does not see an MCP server change.
@@ -104,8 +118,11 @@ my-project  118K ▰▰▱▱▱ Efficient · Warm: 50 min left · next 1×
     tens of times a normal message.
   - Costs are estimates and say "about" or "up to". Dollars appear only as an API-equivalent figure, and only if you
     turn on `showDollars`.
+  - For a model SmartZone has no profile for, it shows the state words and the countdown, but makes no cost claim, no
+    Leaving soon offer and no cold-resume hold. The trial's sessions of days one to three ran on Opus 5.6, which had
+    no profile until 26 December.
 - **Leaving soon:** while a large session (100K tokens or more by default, a **Rule of thumb** you can change) is Cooling, the status line, meter and strip
-  offer to save a handover now, with both costs side by side.
+  offer to save a handover now, with both costs side by side. This offer was not seen in the trial.
 
 ## The handover file
 
@@ -148,7 +165,8 @@ in the project root.
   - The status line, the strip and `status` then say "guard off: the handover file does not start with "handover-id:"".
     `now` and the strip's button refuse and write no request.
   - If a session rewrote the file and dropped the line, put the line back, with any id after `handover-id:`, and the
-    guard works again at once.
+    guard works again at once. The status line can show the old words for some seconds more; `status` and the strip
+    are right at once.
   - If the file was the project's own before SmartZone, leave it as it is and choose another path: set `handoverPath` in
     `.kitflint/smartzone.json`, for example `{ "schema": 1, "handoverPath": "docs/HANDOVER.md" }`.
   - If the path itself is refused for another reason, the words are "guard off: handover path refused"; `now` and
@@ -157,8 +175,9 @@ in the project root.
   Until then the status line, the strip and `status` say "handover asked: waiting," and one of four reasons:
   "background work is running", "scheduled items are set", "Claude Code did not report its background lists" or "no
   token count yet". The guard's journal notes each reason once, until it changes.
-- **If the file does not pass:** SmartZone asks once more. When headings are missing, that one message names all of them;
-  for any other check it names the check. If the file fails again, it asks you.
+- **If the file does not pass:** SmartZone asks once more. If nothing was written since the request, it sends the
+  whole request again. Otherwise the message names the failed check, or every missing heading, and repeats the
+  `handover-id:` line and the headings the file needs. If the file fails again, it asks you.
 
 ## Pause, resume, skip and now
 
@@ -200,10 +219,16 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
   types no resume line there.
 - **When something cannot be confirmed:** if the watcher cannot confirm something, it types nothing, and the status
   line says "type /clear".
-- **No time limit on waiting:** a saved handover waits for `/clear` for as long as it takes. Until then the status
-  line says "handover saved: type /clear", and the Sessions strip shows the same words. In Auto the watcher types
-  `/clear` when it can. When the watcher is not running, nothing is typed for you: type `/clear` yourself, and if the
-  new session does not continue by itself, type "Continue from the handover." there.
+- **No time limit on waiting:** a saved handover waits for `/clear` for as long as it takes, as long as you send
+  nothing else in that session. A new message there withdraws it; ask again with `smartzone now`. While it waits, the
+  status line says "handover saved: type /clear", and the Sessions strip shows the same words. In Auto the watcher
+  types `/clear` when it can. When the watcher is not running, nothing is typed for you: type `/clear` yourself, and
+  if the new session does not continue by itself, type "Continue from the handover." there.
+  - The words on the status line can come late: Claude Code draws that line again when something happens in the session,
+    and a saved handover alone does not make it do so. After two of the three handovers of 26 December 2026 the line did
+    not show "handover saved: type /clear" while it was watched (28 and 5 seconds), but `smartzone status` was right at
+    once. If you wait for a handover and the line does not change, run `smartzone status`: `CLEAR_PENDING` means that
+    the handover is saved and you can type `/clear`.
 - **A resume line that could not be typed:** in Auto, if the new session has not started a turn by itself, the watcher
   types "Continue from the handover." into it once, between three and fifteen minutes after the `/clear`. If it cannot
   type safely at that moment (for example the terminal is busy, the session is paused or a usage limit is reached), it
@@ -211,6 +236,10 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
   from the handover." yourself in the new session.
 - **Cold resume, optional:** for projects you list in `holdColdResume`, the first prompt to a large, cold session is
   held once with its re-caching cost. Pressing Enter again sends it.
+- **`preCompactNote`** (off unless you set it to `true`): before a compaction, SmartZone asks Claude Code to keep the
+  handover file path, the current task and its next step in the summary. Claude Code writes the summary; SmartZone
+  cannot check that the words arrive. Seen once, on a manual `/compact`: the summary carried the note's own words. The
+  handover file's name was already in that conversation, so the path in the summary alone would prove nothing.
 
 ## Light and dark
 
@@ -280,6 +309,27 @@ two kinds of cost, both counted in normal messages: cold restarts, and re-readin
   Codex 0.153.0: it gave a reading for 1 of 1 sessions.
 - **tmux:** the driver was tested against a scripted stand-in, not a real tmux server. The check for which process is
   in front was tested with real processes in a real terminal in the Debian container.
-- **Not tested yet:** a trial on a real working machine.
+- **hc and herdr:** in the trial SmartZone's checks read real answers of both (herdr 0.9.5) on Windows, and with both
+  it would refuse to type. From hc's answers it cannot tell whether the session is idle and whether the input line is
+  empty. herdr's answer about the process has a form it does not know, and from herdr's screen text it did not
+  recognise an empty input line. SmartZone does not type through either of them by default.
+- **A trial on a real working machine:** the Handover level ran in one real project on Windows from 22 to 25 December
+  2026. Ten handovers were finished: each file passed the check, and a new session picked it up after `/clear`. Two
+  other tries failed. SmartZone's files as in commit `b9e1e36`; Claude Code 2.1.354 on all days.
+  - In five of the ten, the session stayed under its overdue line and Claude Code did not compact it first. The other
+    five sessions had passed the line. In all ten, the session was given the five headings from outside, because the
+    request did not yet name them.
+  - Automatic typing was not used: every `/clear` was sent into the terminal by a supervising Claude Code session, not
+    by SmartZone and not typed by a person.
+  - On the repaired version (26 December 2026, Claude Code 2.1.358) three more handovers were asked for with `now`.
+    All three were verified at the first try, and nobody told the session the headings. Two of them count for the
+    trial; the third came from a session that had been compacted earlier that day. Seen live on that day, with
+    SmartZone's files as in commit `677cb48`: the request that names the headings; the guard-off words while the first
+    line of the handover file was away; the named wait for background work; the note inside a long turn; the hold
+    before a cold resume, on Opus 5.6; the PreCompact note.
+  - Lost work was looked for in the fifth to ninth of the first ten handovers and in the three of 26 December, and none
+    was seen. In those three the project's commit and `git status` were the same before and after, and each new session read the
+    handover file first and went on with the named next step.
+  - On 26 December 2026 the uninstall put the project's old settings file back byte for byte.
 
 See [Privacy](PRIVACY.md#smartzone-session-meter) for what SmartZone stores. [Back to README](../README.md)
