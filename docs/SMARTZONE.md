@@ -105,8 +105,10 @@ my-project  118K ▰▰▱▱▱ Efficient · Warm: 50 min left · next 1×
   - **Warm: N min left** while more than 10 minutes remain;
   - **Cooling: N min left** for the last 10 minutes;
   - **Cold** after expiry.
-  - The countdown uses the expiry time Claude Code itself reports. In the trial it agreed with the session log within
-    one minute at all thirteen handovers. The Cooling state was not seen in the trial.
+  - The countdown uses the expiry time Claude Code itself reports. In the trial SmartZone's figure agreed with the
+    session log within one minute at all thirteen handovers. It was worked out again from the records; the line on the
+    screen was read at one of them. That line is drawn again only when something happens in the session, so it can be
+    older than the figure. The Cooling state was not seen in the trial.
   - A model switch, a compaction, adding or removing an MCP server, a Claude Code upgrade or switching fast mode also
     resets the cache. SmartZone sees a model switch, a compaction, an upgrade and fast mode, and shows Cold (the
     meter also gives the reason). It does not see an MCP server change.
