@@ -2,7 +2,8 @@
 // SmartZone's one hook command for Claude Code (GML-S06). It reads the hook input as UTF-8 bytes (at most 1 MB),
 // handles it and prints at most one JSON object, or M6 as plain text. It always exits 0 and never uses exit code 2, so
 // a SmartZone fault can never block a turn; a 1.8-second guard ends it inside two seconds. Those two
-// seconds are SmartZone's own aim; the limit our installer sets for each hook is 5 seconds.
+// seconds are SmartZone's own aim; the limit our installer sets is 15 seconds for four hooks and 5 for the others
+// (hooks/install.mjs).
 import { handleHook } from '../hooks/handle.mjs';
 
 const limit = 1024 * 1024;

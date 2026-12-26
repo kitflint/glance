@@ -52,6 +52,24 @@ test('install at Handover level: byte-exact backup, absolute quoted Node path, t
   assert.equal(install({ settingsPath, folder: dir, level: 'handover' }).ok, false, 'already installed');
 });
 
+test('GML-S09: Stop, UserPromptSubmit, SessionStart and SessionEnd get 15 seconds, the other four 5; the dry run shows it, and uninstall restores byte for byte', (t) => {
+  const { dir } = tempState(t);
+  const settingsPath = copy(t);
+  const dry = install({ settingsPath, folder: dir, level: 'handover', dryRun: true });
+  const shown = dry.diff.split('\n').map((l) => /^\+ +"timeout": (\d+)$/.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(shown.sort(), ['15', '15', '15', '15', '5', '5', '5', '5']);
+  const { diff } = install({ settingsPath, folder: dir, level: 'handover' });
+  assert.equal(diff, dry.diff, 'the install writes what the dry run showed');
+  const { hooks } = JSON.parse(readFileSync(settingsPath, 'utf8'));
+  const limits = Object.fromEntries(Object.entries(hooks).map(([kind, list]) => [kind, list.at(-1).hooks[0].timeout]));
+  assert.deepEqual(limits, {
+    Stop: 15, SessionStart: 15, SessionEnd: 15, UserPromptSubmit: 15, PostToolUse: 5, PreCompact: 5, PostCompact: 5, StopFailure: 5,
+  });
+  assert.equal('timeout' in hooks.Stop[0].hooks[0], false, "the person's own hook is left as it was");
+  assert.equal(uninstall({ settingsPath, folder: dir }).ok, true);
+  assert.deepEqual(readFileSync(settingsPath), Buffer.from(original));
+});
+
 test('uninstall restores the settings byte for byte, and only if they are unchanged since install', (t) => {
   const { dir } = tempState(t);
   const settingsPath = copy(t);

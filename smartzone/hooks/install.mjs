@@ -50,6 +50,14 @@ function unsafeInCommand(path) {
 
 const quote = (p) => `"${p}"`;
 
+/**
+ * Claude Code's time limit for each hook, in seconds. A cancelled run at one of these four can lose a request, a check
+ * or a resume, so they get 15; the others run often or carry little, and a stuck one would hold every tool call, so
+ * they get 5 (GML-S09, R370 decision 8). SmartZone's own aim is far shorter (bin/hook.mjs).
+ */
+const longLimit = new Set(['Stop', 'UserPromptSubmit', 'SessionStart', 'SessionEnd']);
+export const hookTimeout = (kind) => (longLimit.has(kind) ? 15 : 5);
+
 /** A plain line diff of two texts, enough to show the exact settings change. */
 export function lineDiff(before, after) {
   const a = before.split('\n'), b = after.split('\n');
@@ -74,7 +82,7 @@ export function withSmartZone(settings, { level, nodePath }) {
     next.hooks = settings.hooks && typeof settings.hooks === 'object' ? structuredClone(settings.hooks) : {};
     for (const kind of hookKinds) {
       const list = Array.isArray(next.hooks[kind]) ? next.hooks[kind] : [];
-      list.push({ hooks: [{ type: 'command', command: `${quote(nodePath)} ${quote(hookScript)}`, timeout: 5 }] });
+      list.push({ hooks: [{ type: 'command', command: `${quote(nodePath)} ${quote(hookScript)}`, timeout: hookTimeout(kind) }] });
       next.hooks[kind] = list;
     }
   }

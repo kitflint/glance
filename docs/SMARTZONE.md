@@ -53,10 +53,12 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
     turn went from 249,959 to 316,188 and then to 358,396 tokens, and Claude Code compacted it at 364,339. The note
     SmartZone sends at the overdue line, whether or not you asked for a handover, came one step before that.
   - Shorter tasks keep a large session inside its lines.
-- **Time limit of the hooks.** Each SmartZone hook has a time limit of 5 seconds. On a very busy computer Claude Code
-  can cancel a hook run that takes longer. SmartZone then misses that one moment, and most things are caught up at the
-  next hook. A note inside a long turn, a cold-resume hold or the first message after /clear can be lost this way. If
-  a new session after /clear does not start from the handover, tell it to read the handover file.
+- **Time limit of the hooks.** SmartZone's hooks have a time limit: 15 seconds at the end of a turn, at a new prompt and
+  at the start and end of a session, 5 seconds for the others. An install made before this version keeps 5 seconds for
+  all of them until you uninstall and install again. On a very busy computer Claude Code can cancel a hook run that
+  takes longer. SmartZone then misses that one moment, and most things are caught up at the next hook. A note inside a
+  long turn, a cold-resume hold or the first message after /clear can be lost this way. If a new session after /clear
+  does not start from the handover, tell it to read the handover file.
 - **Turning Auto on.** `install` sets Read or Handover only. For Auto, set `"level": "auto"` and
   `"autoProjects": ["<the project's real path>"]` in `user.json` in the state folder, then run `smartzone watch`. The
   path must match the folder exactly as the system resolves it.
