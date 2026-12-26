@@ -336,7 +336,7 @@ test('B5: the hook is slow: a git command that fails or times out leaves the gua
   w.writeHandover(id);
   // gitStatusLines gives up after 1 s and returns undefined: the copy is still saved and the tree recorded as unknown.
   const out = handleHook({ session_id: A, cwd: w.root, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, { env: w.hookEnv, now: new Date(w.at(30)).toISOString(), git: () => undefined });
-  assert.deepEqual(out, {});
+  assert.deepEqual(out, { systemMessage: 'SmartZone: handover saved: type /clear' });
   assert.equal(w.guard(A).state, 'CLEAR_PENDING');
   assert.ok(w.copyExists(id));
 });

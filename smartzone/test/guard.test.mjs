@@ -44,6 +44,14 @@ test('section 5 effective mode table', () => {
   assert.equal(effectiveMode({ ...base, platform: 'win32', f1Fixed: true }), 'auto');
 });
 
+test('GML-S09 "type /clear": a Codex session gets no action at a Stop with a passing file, so no line either', () => {
+  const waiting = at('REQUESTED', { blocks: 1, handoverId: hid, requestedAt: s(0) });
+  const stop = { type: 'Stop', at: s(9), stopHookActive: true, ...idle };
+  const mode = (tool) => effectiveMode({ level: 'handover', tool });
+  assert.deepEqual(transition(waiting, stop, { ...ask, mode: mode('codex'), verification: { ok: true } }).actions, []);
+  assert.deepEqual(transition(waiting, stop, { ...ask, mode: mode('claude-code'), verification: { ok: true } }).actions.map((a) => a.kind), ['writeClaim']);
+});
+
 test('mode off changes nothing for any event', () => {
   const g = at('ARMED');
   for (const type of ['Stop', 'UserPromptSubmit', 'SessionEnd', 'PostToolUse', 'pause', 'tick']) {

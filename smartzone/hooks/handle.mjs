@@ -17,6 +17,7 @@ import { defaultHeadings, verifyHandover } from '../core/verify.mjs';
 import { handoverPathFor } from '../core/handover-path.mjs';
 import { validSessionId } from '../core/ids.mjs';
 import { M1, M10, M1Again, M2, M3, M4, M5, M6 } from '../core/messages.mjs';
+import { handoverLine } from '../core/format.mjs';
 import { coldHold, heldPeriodOf, recordHold } from '../core/cold.mjs';
 import { loadProfiles } from '../core/profiles.mjs';
 
@@ -102,8 +103,9 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
       // M6 goes out only with the person's setting preCompactNote, off by default: no live session has confirmed it yet.
       // Claude Code uses a PreCompact hook's plain stdout as instructions for the summary (its hooks page, 26 December 2026).
       else if (a.kind === 'addInstruction' && a.message === 'M6' && user.preCompactNote) out.text = M6({ path: path.rel });
-      // show: the strip and the status line read the guard file. typeClear, typeM8: the watcher only. The claim, request
-      // and ended-record side effects are done by applyEvent itself (GML-S18).
+      // show: the strip and the status line read the guard file, and at a Stop the person gets one line (below).
+      // typeClear, typeM8: the watcher only. The claim, request and ended-record side effects are done by applyEvent
+      // itself (GML-S18).
     }
   };
   const apply = (sessionId, event, extra = {}) => {
@@ -152,7 +154,10 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
       minBytes: project.minHandoverBytes ?? 400, requiredHeadings, stop: event, gitStatus: git,
     });
   }
-  apply(sid, event, { verification });
+  const own = apply(sid, event, { verification });
+  // At the Stop that verified the handover, or found it failed for good, the person gets one line (GML-S09, R394 choice A):
+  // the status line was drawn too early to say it. Claude Code's hooks page does not say that it shows this for a Stop.
+  const told = kind === 'Stop' && own.ok && own.actions.some((a) => a.kind === 'writeClaim' || a.kind === 'show');
 
   // 10.6: hold the first prompt of a cold period once, in a project the person listed, unless M1 or M2 already applies.
   if (kind === 'UserPromptSubmit' && !out.block) {
@@ -166,5 +171,5 @@ export function handleHook(input, { env = process.env, now = new Date().toISOStr
   if (out.context.length && (kind === 'SessionStart' || kind === 'PostToolUse')) {
     return { hookSpecificOutput: { hookEventName: kind, additionalContext: out.context.join('\n\n') } };
   }
-  return {};
+  return told ? { systemMessage: handoverLine(own.guard, user.level) } : {};
 }

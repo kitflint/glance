@@ -17,7 +17,7 @@ test('end to end: request, M1, verified handover, watcher /clear, M3 in the link
   assert.match(m1.reason, /past its handover line of 240K \(a rule of thumb\)\. Please write the handover file at HANDOVER\.md/);
 
   w.writeHandover(id);
-  assert.deepEqual(w.stop(A, 30, { stop_hook_active: true }), {});
+  assert.deepEqual(w.stop(A, 30, { stop_hook_active: true }), { systemMessage: 'SmartZone: handover saved: type /clear' });
   assert.equal(w.guard(A).state, 'CLEAR_PENDING');
   assert.equal(w.copyText(id), handoverText(id));
   assert.equal(w.tile(A, 31).guardText, 'handover saved: type /clear', 'at Auto too (branch review C1)');

@@ -230,7 +230,9 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
     and a saved handover alone does not make it do so. After two of the three handovers of 26 December 2026 the line did
     not show "handover saved: type /clear" while it was watched (28 and 5 seconds), but `smartzone status` was right at
     once. If you wait for a handover and the line does not change, run `smartzone status`: `CLEAR_PENDING` means that
-    the handover is saved and you can type `/clear`.
+    the handover is saved and you can type `/clear`. From the next version SmartZone also asks Claude Code to show the
+    line "SmartZone: handover saved: type /clear" at the end of that turn; whether Claude Code shows it there has not
+    been seen in a live session yet.
 - **A resume line that could not be typed:** in Auto, if the new session has not started a turn by itself, the watcher
   types "Continue from the handover." into it once, between three and fifteen minutes after the `/clear`. If it cannot
   type safely at that moment (for example the terminal is busy, the session is paused or a usage limit is reached), it

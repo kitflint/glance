@@ -88,3 +88,6 @@ export function guardNote(guard, level, off) {
   if (guard.state === 'PAUSED') return ' · guard paused';
   return waitNote(guard);
 }
+
+/** The same words as one line for the person, which the Stop hook gives back when a handover is saved or has failed. */
+export const handoverLine = (guard, level) => `SmartZone: ${guardNote(guard, level).replace(/^ · /, '')}`;
