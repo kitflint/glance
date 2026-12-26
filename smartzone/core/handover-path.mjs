@@ -37,5 +37,5 @@ export function sessionGuardOff(user, project, record) {
 
 /** What a refused handover request says. No path and no file text. */
 export const requestRefused = (off) => (off.firstLine
-  ? 'The guard is off for this project: its handover file does not start with "handover-id:". If SmartZone wrote this file, put that first line back and ask again. If it is your own file, SmartZone never writes over it: set another handoverPath in .kitflint/smartzone.json. No request was written.'
+  ? 'The guard is off for this project: its handover file does not start with "handover-id:". If SmartZone wrote this file, put that first line back and ask again. If it is your own file, SmartZone never writes over it: set another path in .kitflint/smartzone.json, for example { "schema": 1, "handoverPath": "docs/HANDOVER.md" }. No request was written.'
   : `The guard is off for this project: the handover path was refused (${off.reason}). No request was written.`);

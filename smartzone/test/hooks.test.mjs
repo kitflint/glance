@@ -380,7 +380,7 @@ test('GML-S09 "type /clear": no line at Read level, with the project off or for 
 });
 
 const lostLine = 'guard off: the handover file does not start with "handover-id:"';
-const refusedNow = 'The guard is off for this project: its handover file does not start with "handover-id:". If SmartZone wrote this file, put that first line back and ask again. If it is your own file, SmartZone never writes over it: set another handoverPath in .kitflint/smartzone.json. No request was written.';
+const refusedNow = 'The guard is off for this project: its handover file does not start with "handover-id:". If SmartZone wrote this file, put that first line back and ask again. If it is your own file, SmartZone never writes over it: set another path in .kitflint/smartzone.json, for example { "schema": 1, "handoverPath": "docs/HANDOVER.md" }. No request was written.';
 const tileOf = (s, sessionId, at) => sessionsView({ env: s.env, now: base + at * 1000 }).sessions.find((x) => x.id === sessionId);
 const requestFile = (s) => existsSync(join(s.dir, 'requests', `${A}.json`));
 
@@ -406,6 +406,15 @@ test('GML-S09 repair d: a handover file without its first line: now, status and 
   assert.deepEqual(hook(s, s.env, { session_id: A, hook_event_name: 'Stop', stop_hook_active: true, ...idle }, 30), {});
   assert.ok(statusText(s.dir).endsWith(` · ${lostLine}`), statusText(s.dir));
   assert.equal(tileOf(s, A, 31).guardText, lostLine);
+});
+
+test('GML-S09: the example in the refusal works: written as it stands into the project file, it switches the guard on', (t) => {
+  const s = setup(t, { project: JSON.parse(/for example (\{.*?\})\./.exec(refusedNow)[1]) });
+  writeFileSync(join(s.root, 'HANDOVER.md'), '# My own notes\n');
+  statusLine(s, A, 0);
+  assert.equal(tileOf(s, A, 1).guardText, null);
+  assert.equal(nowCommand(s.dir, A, { now: base + 1000 }).ok, true);
+  assert.match(stopAt(s, 2, { stop_hook_active: false }).reason, /Please write the handover file at docs\/HANDOVER\.md /);
 });
 
 test('GML-S09 repair d: no guard-off words at level read, with the project off, for a headless session, or for a trusted personal path', (t) => {

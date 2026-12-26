@@ -80,9 +80,9 @@
     "checkedOn": null
    },
    "inputPricePerMTok": {
-    "value": null,
-    "source": "no checked figure on file; dollars are not shown",
-    "checkedOn": null
+    "value": 2.0,
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "checkedOn": "2026-12-26"
    },
    "cacheWriteMult": {
     "value": {

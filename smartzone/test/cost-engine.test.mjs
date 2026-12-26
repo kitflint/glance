@@ -60,11 +60,20 @@ test('dollars are off by default, API-equivalent when on, and absent without a k
   assert.deepEqual(d, {
     warmNext: 'about $0.07 API-equivalent', coldNext: 'about $2.80 API-equivalent', freshStart: 'about $0.51 API-equivalent',
   });
+  const haiku = modelProfile(profiles, 'claude-haiku-5-5');
+  assert.equal(haiku.inputPricePerMTok, undefined);
+  const h = costReport({ ...big, model: haiku, showDollars: true });
+  assert.equal(h.dollars, undefined);
+  assert.equal(h.ratios.coldNext.text, 'up to about 20×', 'ratios still shown without a price');
+});
+
+test('GML-S09: Sonnet 5.5 has its input price, $2, with its own date, and its other figures are as before', () => {
   const sonnet = modelProfile(profiles, 'claude-sonnet-5-5');
-  assert.equal(sonnet.inputPricePerMTok, undefined);
-  const s = costReport({ ...big, model: sonnet, showDollars: true });
-  assert.equal(s.dollars, undefined);
-  assert.equal(s.ratios.coldNext.text, 'up to about 40×', 'ratios still shown without a price');
+  assert.deepEqual(sonnet, {
+    family: 'Sonnet 5.5', window: undefined, write: { '5m': 1.25, '1h': 2 }, read: 0.05, steps: [], inputPricePerMTok: 2, checkedOn: '2026-12-02', priceCheckedOn: '2026-12-26',
+  });
+  assert.equal(costReport({ ...big, model: sonnet }).dollars, undefined, 'still off by default');
+  assert.equal(costReport({ ...big, model: sonnet, showDollars: true }).dollars.coldNext, 'about $1.40 API-equivalent');
 });
 
 test('price data older than 120 days carries "price data from <date>"', () => {
