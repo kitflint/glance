@@ -32,6 +32,9 @@ node smartzone/bin/smartzone.mjs uninstall             # puts the backed-up sett
 - **Uninstall:** it refuses if the settings changed after install, so it never overwrites your later edits.
 - **One install at a time:** only the newest install is tracked. Uninstall from one settings file before installing
   into another.
+- **A settings file of its own:** `install --settings <file>` and `uninstall --settings <file>` work on the file you name
+  in place of your Claude Code settings. If that file is new and outside every `.claude` folder, only a session started
+  with `claude --settings <file>` loads SmartZone. Seen working on 27 December 2026 with Claude Code 2.1.358 on Windows.
 
 ## Levels and modes
 
@@ -237,8 +240,8 @@ node smartzone/bin/smartzone.mjs skip <session>    # drop the current handover r
     not show "handover saved: type /clear" while it was watched (28 and 5 seconds), but `smartzone status` was right at
     once. If you wait for a handover and the line does not change, run `smartzone status`: `CLEAR_PENDING` means that
     the handover is saved and you can type `/clear`. SmartZone also asks Claude Code to show the line "SmartZone:
-    handover saved: type /clear" at the end of that turn; whether Claude Code shows it there has not been seen in a
-    live session yet.
+    handover saved: type /clear" at the end of that turn. It was seen there once, on 27 December 2026 with Claude Code
+    2.1.358 on Windows, as "Stop says: SmartZone: handover saved: type /clear". Other versions were not looked at.
 - **A resume line that could not be typed:** in Auto, if the new session has not started a turn by itself, the watcher
   types "Continue from the handover." into it once, between three and fifteen minutes after the `/clear`. If it cannot
   type safely at that moment (for example the terminal is busy, the session is paused or a usage limit is reached), it
