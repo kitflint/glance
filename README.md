@@ -46,7 +46,7 @@ mkdir -p ~/boards/my-project && chmod 700 ~/boards/my-project
 npx kitflint-glance --root "$HOME/boards/my-project"
 ~~~
 
-If the browser does not open, open the printed link within two minutes and keep it private: it carries a one-use launch code. The [Quickstart](docs/QUICKSTART.md) covers certificates, the Linux folder and keyring rules, restoring a backup and removing Glance.
+If the browser does not open, open the printed link within two minutes and keep it private: it carries a one-use launch code. If the link is not opened in that time, Glance stops by itself; start it again for a new link. The [Quickstart](docs/QUICKSTART.md) covers certificates, the Linux folder and keyring rules, restoring a backup and removing Glance.
 
 ### From the source archive
 
@@ -64,13 +64,13 @@ Then start Glance with one command:
 npm start
 ~~~
 
-For this way, `npm start -- --root ...` and `npm start -- --no-open` are the forms. Both together: `npm start -- --root ... --no-open`, with only one `--`.
+The default board folder and the launch link are as described for `npx` above. For this way, `npm start -- --root <folder>` and `npm start -- --no-open` are the forms; `<folder>` stands for the absolute path of your board folder. Both together: `npm start -- --root <folder> --no-open`, with only one `--`.
 
 ### First steps on the board
 
 1. On a new board, choose **Create sample board**, or enter a project name and choose **Create blank board**. Then edit and save a task. Three things are kept apart: the task's workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), whether its linked GitHub issue is open or closed, and whether a person has accepted the work and that acceptance is still up to date. Use **Review task** to record what you checked. On **Overview**, **What these words mean** explains **Accepted** and **Review out of date**.
 2. Open **More** and choose **Public report** to preview a shareable snapshot. For restoration, keep a full private JSON backup: **More**, then **Prepare export**.
-3. Choose **Quit**, then check in the terminal that Glance has stopped before you open the board again.
+3. Choose **Quit**, then check in the terminal that Glance has stopped before you open the board again. It has stopped when the terminal shows its prompt again.
 
 ## The Sessions strip
 
