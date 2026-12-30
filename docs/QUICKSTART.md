@@ -21,7 +21,7 @@ Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Gl
 
 To keep a board somewhere else, use `npx kitflint-glance --root` with the folder's absolute path. The folder rules and the next steps are in [Open a board](#open-a-board).
 
-An install from the npm registry was not tested before this release. To run Glance from the source archive instead, go on with the next section.
+An install from the npm registry was not tested before this release. After the package was published there, `npx kitflint-glance@0.3.0` was started once from the registry on Windows 11 and once on Linux in a Debian 12 container, with npm 12.2.2; each time the board page answered. To run Glance from the source archive instead, go on with the next section.
 
 ## Prepare the source directory
 
@@ -34,15 +34,35 @@ node --version
 npm --version
 ~~~
 
-Use the tools that report `v24.22.1` or a later v24, and `12.2.2`. For a clean install from the source package, run this command in the fresh directory.
+Use the tools that report `v24.22.1` or a later v24, and `12.2.2`.
+
+If `npm --version` shows another version, put npm 12.2.2 into a folder of its own. Your global npm stays as it is. Replace the example paths with yours.
+
+Windows:
+
+~~~powershell
+npm install --prefix "C:/Tools/npm-12.2.2" npm@12.2.2
+& "C:/Tools/node/node.exe" "C:/Tools/npm-12.2.2/node_modules/npm/bin/npm-cli.js" ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
+~~~
+
+Linux:
+
+~~~sh
+npm install --prefix "$HOME/tools/npm-12.2.2" npm@12.2.2
+node "$HOME/tools/npm-12.2.2/node_modules/npm/bin/npm-cli.js" ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
+~~~
+
+The install was checked with npm 12.2.2 only. On Linux, `npm start` was also tried once with npm 11.19.1 after such an install, and the board page answered.
+
+For a clean install from the source package, run this command in the fresh directory.
 
 ~~~sh
 npm ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
 ~~~
 
-This command uses the package lockfile and can replace an existing `node_modules` directory. npm installs only the keyring binding for your system: the Windows x64 binding on Windows, and the Linux x64 (glibc) binding on Linux. The v0.2.0 source package passed this clean install on Windows with a fresh cache. On Linux, the checks used an npm cache prepared from the same lockfile, because the test PC could not reach the registry from Linux. An install from the registry on Linux is untested. See [Compatibility](COMPATIBILITY.md) and the [npm ci documentation](https://docs.npmjs.com/cli/v11/commands/npm-ci/).
+This command uses the package lockfile and can replace an existing `node_modules` directory. npm installs only the keyring binding for your system: the Windows x64 binding on Windows, and the Linux x64 (glibc) binding on Linux. The v0.2.0 source package passed this clean install on Windows with a fresh cache. On Linux, the checks used an npm cache prepared from the same lockfile, because the test PC could not reach the registry from Linux. For v0.2.0, an install from the registry on Linux was not tested. On 30 December 2026 the v0.3.0 source archive from the release page passed this install from the registry once on Windows 11 and once in a Debian 12 container, each with npm 12.2.2 in a folder of its own; the container was given the test PC's root certificate. See [Compatibility](COMPATIBILITY.md) and the [npm ci documentation](https://docs.npmjs.com/cli/v11/commands/npm-ci/).
 
-On Windows, the clean-install check invoked npm’s CLI with process-scoped `--use-system-ca` to use certificates trusted by Windows. When that trust is needed, use the `npm-cli.js` from your selected npm 12.2.2 installation. Replace the example executable paths with yours. This form was not tested on Linux.
+On Windows, if `npm ci` stops and its output shows `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, Node.js could not check the certificate it was given for the registry. A virus scanner that inspects secure connections can cause this. Then run the install in the form below. For this one command, `--use-system-ca` uses the certificates trusted by Windows. The clean-install check on Windows used this form. Use the `npm-cli.js` from your selected npm 12.2.2 installation, and replace the example executable paths with yours. This form was not tested on Linux.
 
 ~~~powershell
 & "C:/Tools/node/node.exe" --use-system-ca "C:/Tools/node/node_modules/npm/bin/npm-cli.js" ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
@@ -70,13 +90,20 @@ Developer-operated checks ran the foreground `npm start` workflow on a synthetic
    npm start -- --root "$HOME/boards/my-project"
    ~~~
 
-2. In a terminal, Glance opens your browser on the launch link and prints the same link. If the browser did not open, open the link yourself within two minutes. To skip the browser, add `--no-open`: `npm start -- --no-open`, or `npm start -- --root "$HOME/Boards/MyProject" --no-open` with your own folder. The `--` stands only once. On Linux the browser is handed a private launch page rather than the link, so the one-use code never appears in the process list other users can read. The page is `launch.html` (mode 0600) in a new folder named `kitflint-glance-open-` plus six characters (mode 0700), directly in your home folder, so that a sandboxed browser such as Ubuntu's default Firefox snap can open it. It is removed when Glance stops or after two minutes, and a folder left behind by a Glance that was killed is removed at the next start. Glance does not write the page if others can change your home folder. If the browser still shows an error, the printed link works. An existing default board folder must be mode 0700. The full link contains a one-use launch code. Keep it private and out of logs, chats and issue reports. On Windows the browser is handed the link itself, so the code is on a process command line, which other programs on the same PC may be able to read. The code works once only and stops working after two minutes. To keep it off the command line, start with `--no-open` and open the printed link yourself. Piped output gives only the origin, and Glance then opens no browser. Glance accepts at most 16 open connections at once on its local port and closes any further one straight away. If a page stops loading while many Glance tabs or tools are open, close some of them and reload.
+2. In a terminal, Glance opens your browser on the launch link and prints the same link. If the browser did not open, open the link yourself within two minutes.
+   1. To skip the browser, add `--no-open`: `npm start -- --no-open`, or `npm start -- --root "$HOME/Boards/MyProject" --no-open` with your own folder. The `--` stands only once.
+   2. The full link contains a one-use launch code. Keep it private and out of logs, chats and issue reports. The code works once only and stops working after two minutes.
+   3. On Windows the browser is handed the link itself, so the code is on a process command line, which other programs on the same PC may be able to read. To keep it off the command line, start with `--no-open` and open the printed link yourself.
+   4. On Linux the browser is handed a private launch page rather than the link, so the one-use code never appears in the process list other users can read. The page is `launch.html` (mode 0600) in a new folder named `kitflint-glance-open-` plus six characters (mode 0700), directly in your home folder, so that a sandboxed browser such as Ubuntu's default Firefox snap can open it. It is removed when Glance stops or after two minutes, and a folder left behind by a Glance that was killed is removed at the next start. Glance does not write the page if others can change your home folder. If the browser still shows an error, the printed link works.
+   5. On Linux, an existing default board folder must be mode 0700.
+   6. Piped output gives only the origin, and Glance then opens no browser.
+   7. Glance accepts at most 16 open connections at once on its local port and closes any further one straight away. If a page stops loading while many Glance tabs or tools are open, close some of them and reload.
 3. Choose **Create sample board** to explore synthetic tasks or enter a project name and choose **Create blank board**. For an existing private backup, see [Backup and recovery](BACKUP-RECOVERY.md).
-4. Add or edit a task and choose **Save changes**. Inspect the saved revision, task details, evidence and next actions on the dashboard. If another edit advanced the board, compare the draft and saved values, then reload or reapply deliberately. For an unknown save outcome, use **Compare with saved board** before sending another change.
+4. Add or edit a task and choose **Save changes**. Inspect the saved revision, task details, evidence and next actions on the dashboard. If the board was changed somewhere else while you were editing, Glance shows the current values beside your draft. Compare them. Then choose **Reload saved board** to set your draft aside, or, if the edit still fits, **Reapply draft** to put your values back into the form and save again. If Glance says that the save outcome is unknown, it cannot tell whether your change was saved: use **Compare with saved board** before you make another change. On **Overview**, **What these words mean** explains words such as **Accepted** and **Criteria**.
 5. Open **More** and choose **Prepare export**, then save the full private JSON backup. For a shareable copy, choose **Public report** in the same menu, inspect the preview and confirm the exact snapshot before downloading. See [Export and restore](BACKUP-RECOVERY.md#export-and-restore).
-6. Choose **Quit** and confirm that the foreground process exits. Ctrl+C in that terminal also requests shutdown. Closing the tab alone does not establish that the host exited. To reopen, start against the same board directory and open its new launch link.
+6. Choose **Quit**, then check in the terminal that Glance has stopped. Ctrl+C in that terminal also asks Glance to stop. Closing the tab alone does not show that Glance has stopped. To reopen, start Glance with the same board directory and open its new launch link.
 
-Reload the original tab to reuse its local session. If that tab or the initial exchange is lost, stop the host, confirm exit and start a new one. Glance stores its live board in `glance.sqlite` and manages the named SQLite sidecars in the selected board directory.
+Reload the original tab to keep using its session. If that tab is lost, or the first opening of the launch link was cut off, stop Glance, check in the terminal that it has stopped, and start it again. Glance stores its live board in `glance.sqlite` in the selected board directory. SQLite can keep helper files beside it; their names start with `glance.sqlite-`.
 
 ## Linux notes
 
@@ -89,7 +116,7 @@ Reload the original tab to reuse its local session. If that tab or the initial e
 - **Keep the board private:** run `chmod 700` on the board folder. Glance creates `glance.sqlite` readable only by you.
 - **Copied board files:** a board file you copy in from elsewhere keeps its own mode. Run `chmod 600` on it.
 - **ACLs:** do not give other users write access with ACLs (`setfacl`). Glance checks only the mode bits, which do not show ACL entries. Check a folder with `getfacl`.
-- **Rootless containers:** toolbox, distrobox and Flatpak are not supported. There, folders on the host can appear as owned by `nobody`.
+- **Rootless containers:** toolbox, distrobox and Flatpak are not supported. There, folders that lie outside the container can appear as owned by `nobody`.
 
 **Filesystems.** The tests used ext4.
 - Use a local Linux filesystem in your home folder.
@@ -115,7 +142,7 @@ Reload the original tab to reuse its local session. If that tab or the initial e
 
 ## Remove Glance
 
-1. Choose **Quit** in each open board and confirm that the foreground process exits.
+1. Choose **Quit** in each open board, then check in the terminal that Glance has stopped.
 2. If a board was connected to GitHub, open it once more and choose **Disconnect locally**, then **Quit**. This removes that board's saved sign-in from Windows Credential Manager, or from the desktop keyring on Linux. To remove GitHub access entirely, revoke **KitFlint Glance** under **Authorized GitHub Apps** in your GitHub settings.
 3. Delete the app directory, including `node_modules`. Glance installs no service, scheduled task or registry entry. If you started Glance with `npx`, there is no app directory: npm keeps the package in its own cache, which Glance does not manage.
 4. On Linux, check that no Glance process is left. For example, `pgrep -fa 'src/main.ts|src/mcp-main.ts'` should print nothing. Then delete the lock folder with `rm -r ~/.local/state/kitflint-glance`. To check the keyring, if `secret-tool` is installed, `secret-tool search --all service KitFlint.Glance.GitHub.v1` should find nothing.

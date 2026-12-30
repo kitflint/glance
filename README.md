@@ -50,7 +50,7 @@ If the browser does not open, open the printed link within two minutes and keep 
 
 ### From the source archive
 
-You need Windows x64 or Linux x64 (glibc), Node.js 24, from **24.22.1** up, and npm **12.2.2**. Download the source archive `kitflint-glance-0.3.0-source.zip` from the [v0.3.0 release](https://github.com/kitflint/glance/releases/tag/v0.3.0), unpack it and open a terminal in that directory.
+You need Windows x64 or Linux x64 (glibc), Node.js 24, from **24.22.1** up, and npm **12.2.2**. If `npm --version` shows another version, the [Quickstart](docs/QUICKSTART.md#prepare-the-source-directory) shows how to put npm 12.2.2 into a folder of its own. Download the source archive `kitflint-glance-0.3.0-source.zip` from the [v0.3.0 release](https://github.com/kitflint/glance/releases/tag/v0.3.0), unpack it and open a terminal in that directory.
 
 ~~~sh
 node --version   # v24.22.1 or a later v24
@@ -68,9 +68,9 @@ For this way, `npm start -- --root ...` and `npm start -- --no-open` are the for
 
 ### First steps on the board
 
-1. On a new board, choose **Create sample board**, or enter a project name and choose **Create blank board**. Then edit and save a task. Workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), GitHub issue state and current human acceptance are separate. Use **Review task** to record what you checked.
+1. On a new board, choose **Create sample board**, or enter a project name and choose **Create blank board**. Then edit and save a task. Three things are kept apart: the task's workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), whether its linked GitHub issue is open or closed, and whether a person has accepted the work and that acceptance is still up to date. Use **Review task** to record what you checked. On **Overview**, **What these words mean** explains **Accepted** and **Review out of date**.
 2. Open **More** and choose **Public report** to preview a shareable snapshot. For restoration, keep a full private JSON backup: **More**, then **Prepare export**.
-3. Choose **Quit** and confirm that the foreground process exits before reopening.
+3. Choose **Quit**, then check in the terminal that Glance has stopped before you open the board again.
 
 ## The Sessions strip
 
@@ -82,7 +82,7 @@ Each board also shows a small **Sessions** strip: one tile for each SmartZone se
 
 ## What Glance does to your computer
 
-- **Folders it makes.** The board folder above, only if you did not pass `--root`; Glance keeps the live board in `glance.sqlite` and its SQLite sidecar files in the board folder. On Linux, when it opens the browser, it writes a private launch page in a new folder named `kitflint-glance-open-` plus six characters in your home folder, removed when Glance stops or after two minutes. On Linux, GitHub connections take a per-user lock in `~/.local/state/kitflint-glance/locks`.
+- **Folders it makes.** The board folder above, only if you did not pass `--root`; Glance keeps the live board in `glance.sqlite` in the board folder. SQLite can keep helper files beside it; their names start with `glance.sqlite-`. On Linux, when it opens the browser, it writes a private launch page in a new folder named `kitflint-glance-open-` plus six characters in your home folder, removed when Glance stops or after two minutes. On Linux, GitHub connections take a per-user lock in `~/.local/state/kitflint-glance/locks`.
 - **It listens only on this computer.** The board is served by an authenticated loopback host, opened with the one-use launch link. The MCP server talks over stdio and has no network listener.
 - **One keyring item when you sign in to GitHub.** The sign-in is kept in Windows Credential Manager on Windows, or in a Secret Service desktop keyring on Linux, never in a file. **Disconnect locally** removes it.
 - **One small file for SmartZone, only when you ask.** If you run the SmartZone preview and choose **Save cheap handover now** on a session, Glance writes one handover request file into SmartZone's private state folder. Without that click Glance writes nothing there.
@@ -141,7 +141,7 @@ Other clients that launch a local stdio server, such as Cursor, are untested. As
 
 ## Honest about what it is
 
-Glance has no ads or trackers and loads no remote assets for the local board. Glance displays evidence locations without opening or verifying them. GitHub is optional and uses the KitFlint Glance GitHub App only after you sign in. On Windows, developer-operated checks covered the local board, both GitHub starting journeys against a private test repository, and local MCP with Claude Desktop and Claude Code. On Linux, the full test suite and the browser journeys passed in containers, and a first run passed under WSLg. On 8 December 2026 the live GitHub flow (sign-in, import, a title-only publication, revocation and disconnect) passed on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring; no real Ubuntu desktop login was tested. MCP clients have not been tested on Linux yet. A fresh download of the v0.1.0 source package passed a clean install, the full test suite and the browser journeys. The npm package was started from its package file with npx in the automated checks, on Windows and on Linux, with npm 12.2.2. An install from the npm registry was not tested before this release. Pre-release usability walkthroughs were simulated, not run with real users, so independent first-user setup remains unverified. See [Compatibility](docs/COMPATIBILITY.md) for the tested scope.
+Glance has no ads or trackers and loads no remote assets for the local board. Glance displays evidence locations without opening or verifying them. GitHub is optional and uses the KitFlint Glance GitHub App only after you sign in. On Windows, developer-operated checks covered the local board, both GitHub starting journeys against a private test repository, and local MCP with Claude Desktop and Claude Code. On Linux, the full test suite and the browser journeys passed in containers, and a first run passed under WSLg. On 8 December 2026 the live GitHub flow (sign-in, import, a title-only publication, revocation and disconnect) passed on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring; no real Ubuntu desktop login was tested. MCP clients have not been tested on Linux yet. A fresh download of the v0.1.0 source package passed a clean install, the full test suite and the browser journeys. The npm package was started from its package file with npx in the automated checks, on Windows and on Linux, with npm 12.2.2. An install from the npm registry was not tested before this release. After the package was published there, `npx kitflint-glance@0.3.0` was started once from the registry on Windows 11 and once on Linux in a Debian 12 container, with npm 12.2.2; each time the board page answered. Pre-release usability walkthroughs were simulated, not run with real users, so independent first-user setup remains unverified. See [Compatibility](docs/COMPATIBILITY.md) for the tested scope.
 
 Found a bug? [Open an issue](https://github.com/kitflint/glance/issues/new/choose) with synthetic data only, never launch links, codes, tokens or private board data.
 
