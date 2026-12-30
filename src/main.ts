@@ -42,7 +42,9 @@ if (!startSupported()) {
       const host = await startHost(root);
       started = true;
       const stop = () => { void host.stop().catch(() => { process.exitCode = 1; }); };
-      process.once('SIGINT', stop);
+      let interrupted = false;
+      const interrupt = () => { interrupted = true; stop(); };
+      process.once('SIGINT', interrupt);
       process.once('SIGTERM', stop);
       try {
         const terminal = process.stdout.isTTY === true;
@@ -62,12 +64,12 @@ if (!startSupported()) {
         process.stdout.write(text.stdout);
         if (text.stderr) process.stderr.write(text.stderr);
         await host.closedPromise;
-        const end = stopText({ terminal, expired: host.launchExpired() });
+        const end = stopText({ terminal, expired: host.launchExpired(), interrupted });
         const output = terminal ? process.stdout : process.stderr;
         output.once('error', () => {}); // A reader that has gone away does not change the exit code.
         output.write(end.stdout + end.stderr);
       } finally {
-        process.removeListener('SIGINT', stop);
+        process.removeListener('SIGINT', interrupt);
         process.removeListener('SIGTERM', stop);
       }
     } catch (error) {

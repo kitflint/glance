@@ -219,6 +219,12 @@ test('U17 stop text: the reason, on stdout in a terminal and on stderr when pipe
   assert.deepEqual(stopText({ terminal: true, expired: true }), { stdout: expired, stderr: '' });
   assert.deepEqual(stopText({ terminal: false, expired: false }), { stdout: '', stderr: stopped });
   assert.deepEqual(stopText({ terminal: false, expired: true }), { stdout: '', stderr: expired });
+  // GML-U18: after Ctrl+C the terminal has written ^C, so the text starts on a new line there, and only there.
+  assert.deepEqual(stopText({ terminal: true, expired: false, interrupted: true }), { stdout: '\nGlance has stopped.\n', stderr: '' });
+  assert.deepEqual(stopText({ terminal: true, expired: true, interrupted: true }), { stdout: '\n' + expired, stderr: '' });
+  for (const why of [false, true]) {
+    assert.deepEqual(stopText({ terminal: false, expired: why, interrupted: true }), stopText({ terminal: false, expired: why }));
+  }
 });
 
 test('U01 npm start with no folder uses the default folder (piped, temporary LOCALAPPDATA)', { skip: !isWindows && 'Windows CLI check; Linux uses the chain-rule unit test' }, async () => {

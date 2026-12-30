@@ -210,10 +210,13 @@ export function startText(input: StartTextInput): { stdout: string; stderr: stri
   return { stdout: ['Glance is running.', folder, opening, link, once, stop].join('\n') + '\n', stderr: '' };
 }
 
-/** GML-U17: what Glance prints once it has stopped, and why. Piped, it goes to stderr: stdout carries only the origin. */
-export function stopText(input: { terminal: boolean; expired: boolean }): { stdout: string; stderr: string } {
+/**
+ * GML-U17: what Glance prints once it has stopped, and why. Piped, it goes to stderr: stdout carries only the origin.
+ * GML-U18: a terminal writes ^C itself after Ctrl+C, so the text then starts on a new line.
+ */
+export function stopText(input: { terminal: boolean; expired: boolean; interrupted?: boolean }): { stdout: string; stderr: string } {
   const text = (input.expired
     ? 'The launch link was not used within two minutes, so Glance has stopped. Start it again for a new link.'
     : 'Glance has stopped.') + '\n';
-  return input.terminal ? { stdout: text, stderr: '' } : { stdout: '', stderr: text };
+  return input.terminal ? { stdout: (input.interrupted ? '\n' : '') + text, stderr: '' } : { stdout: '', stderr: text };
 }
