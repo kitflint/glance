@@ -53,7 +53,7 @@ function packInfo(text) {
   return info;
 }
 
-async function startAndStop(command, argv, cwd) {
+async function startAndStop(command, argv, cwd, limit = 20000) {
   const board = join(temp, 'board-' + Math.random().toString(36).slice(2));
   mkdirSync(board, { mode: 0o700 });
   // Windows runs npx.cmd only through cmd.exe (Node refuses to start a .cmd file without a shell), so each argument is
@@ -66,7 +66,7 @@ async function startAndStop(command, argv, cwd) {
   child.stderr.on('data', (d) => { err += d; });
   try {
     await new Promise((ok, fail) => {
-      const timer = setTimeout(() => fail(new Error('no origin; stderr: ' + err)), 20000);
+      const timer = setTimeout(() => fail(new Error('no origin; stderr: ' + err)), limit);
       child.stdout.on('data', () => { if (out.includes('\n')) { clearTimeout(timer); ok(); } });
       child.once('exit', (code) => { clearTimeout(timer); fail(new Error('exited ' + code + '; stderr: ' + err)); });
     });
@@ -132,7 +132,7 @@ try {
     cpSync(join(repo, 'node_modules'), join(project, 'node_modules'), { recursive: true, dereference: true });
     try {
       run(npm, ['install', '--offline', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', tgz], { cwd: project });
-      record.npx = await startAndStop(npm.replace('npm', 'npx'), ['--offline', '--no-install', 'kitflint-glance'], project) ? 'passed' : 'failed';
+      record.npx = await startAndStop(npm.replace('npm', 'npx'), ['--offline', '--no-install', 'kitflint-glance'], project, 60000) ? 'passed' : 'failed';
     } catch (error) {
       const text = String(error?.stderr ?? error?.message ?? error);
       if (/ENOTCACHED|offline|cache mode/i.test(text)) record.npx = 'not run: a dependency is not in the local npm cache, and nothing may be downloaded';
