@@ -12,7 +12,7 @@ The quickest way is the connection helper. It prints the exact Claude Code comma
 
 On Linux: `/usr/local/bin/node "$HOME/apps/kitflint-glance/src/mcp-setup.ts" --root "$HOME/boards/my-project"`. Add `--allow-writes` at the end only if you want the printed lines to grant write access (see below). Run it with the Node you will connect with, because that executable's path goes into the lines. The shapes below are the same lines written by hand.
 
-After the dependencies are available, use Node **24.22.1** directly. Put your own absolute executable, script and board paths in the client's command and arguments fields. This is an example command shape for a local stdio client on Windows. Each client supplies its own settings format.
+After the dependencies are available, use Node.js 24, from **24.22.1** up, directly. Put your own absolute executable, script and board paths in the client's command and arguments fields. This is an example command shape for a local stdio client on Windows. Each client supplies its own settings format.
 
 ~~~json
 {

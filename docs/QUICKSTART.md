@@ -1,13 +1,27 @@
 # Quickstart
 
-**v0.2.0 pre-release · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there.
+**v0.3.0 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there.
 
 | System | You need |
 | --- | --- |
-| Windows | Windows x64, Node.js **24.22.1**, npm **12.2.2**, and a writable directory on a local NTFS volume outside synchronization folders. |
-| Linux | Linux x64 with glibc, such as Ubuntu, Debian or Fedora, plus Node.js **24.22.1** and npm **12.2.2**. Use a private folder inside your home folder on a local filesystem. See [Linux notes](#linux-notes). Linux with musl, such as Alpine, is not supported. |
+| Windows | Windows x64, Node.js 24, from **24.22.1** up, npm **12.2.2**, and a writable directory on a local NTFS volume outside synchronization folders. |
+| Linux | Linux x64 with glibc, such as Ubuntu, Debian or Fedora, plus Node.js 24, from **24.22.1** up, and npm **12.2.2**. Use a private folder inside your home folder on a local filesystem. See [Linux notes](#linux-notes). Linux with musl, such as Alpine, is not supported. |
 
 Choose one separate empty directory for each new board or restore. Replace the example paths with absolute paths you control.
+
+## Start from npm
+
+You need Windows x64 or Linux x64 (glibc) and Node.js 24, from **24.22.1** up. Start Glance with one command:
+
+~~~sh
+npx kitflint-glance
+~~~
+
+Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows, `~/.local/share/kitflint-glance/board` on Linux), makes it if it is missing, and opens your browser. Opening the browser by itself was checked on Windows; it is not tested on Ubuntu yet. Add `--no-open` to skip the browser. To stop Glance, press Ctrl+C in that terminal or choose **Quit** on the page.
+
+To keep a board somewhere else, use `npx kitflint-glance --root` with the folder's absolute path. The folder rules and the next steps are in [Open a board](#open-a-board).
+
+An install from the npm registry was not tested before this release. To run Glance from the source archive instead, go on with the next section.
 
 ## Prepare the source directory
 
@@ -20,7 +34,7 @@ node --version
 npm --version
 ~~~
 
-Use the tools that report `v24.22.1` and `12.2.2`. For a clean install from the source package, run this command in the fresh directory.
+Use the tools that report `v24.22.1` or a later v24, and `12.2.2`. For a clean install from the source package, run this command in the fresh directory.
 
 ~~~sh
 npm ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false

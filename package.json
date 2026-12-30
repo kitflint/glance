@@ -1,9 +1,23 @@
 {
   "name": "kitflint-glance",
-  "version": "0.2.0",
-  "private": true,
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
+  "description": "Local-first project board for Windows and Linux, with a local MCP server.",
+  "homepage": "https://kitflint.com/glance/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kitflint/glance.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kitflint/glance/issues"
+  },
+  "keywords": [
+    "project-board",
+    "local-first",
+    "mcp",
+    "kanban"
+  ],
   "engines": {
     "node": "^24.22.1"
   },

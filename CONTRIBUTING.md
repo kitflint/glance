@@ -4,7 +4,7 @@ Keep each change scoped to a reproducible problem or a clearly described workflo
 
 ## Local checks
 
-Use Windows x64 with a local NTFS directory, or Linux x64 (glibc) with a private folder in your home folder, and Node.js 24.22.1 and npm 12.2.2. Follow the dependency setup in the [Quickstart](docs/QUICKSTART.md). The typecheck command is:
+Use Windows x64 with a local NTFS directory, or Linux x64 (glibc) with a private folder in your home folder, with Node.js 24, from 24.22.1 up, and npm 12.2.2. Follow the dependency setup in the [Quickstart](docs/QUICKSTART.md). The typecheck command is:
 
 ~~~sh
 npm run typecheck
