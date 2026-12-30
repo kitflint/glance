@@ -131,9 +131,40 @@ hostTest('expiry closes the listener and revokes unconsumed launch codes', async
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const host = await fixture.open();
   const code = launchCode(host);
+  assert.equal(host.launchExpired(), false);
   t.mock.timers.tick(120_000);
   await host.closedPromise;
+  assert.equal(host.launchExpired(), true);
   await assert.rejects(post(host.origin, '/api/session', { Origin: host.origin }, { launchCode: code }), { code: 'ECONNREFUSED' });
+});
+
+// GML-U17: the terminal gives the reason for a stop, so only an unused launch link may count as expired.
+hostTest('a requested stop is not an expired launch link', async (t, fixture) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const host = await fixture.open();
+  await host.stop();
+  t.mock.timers.tick(120_000);
+  assert.equal(host.launchExpired(), false);
+});
+
+hostTest('a stop after the launch link was used is not an expired launch link', async (t, fixture) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const host = await fixture.open();
+  const headers = await session(host);
+  t.mock.timers.tick(120_000);
+  assert.equal((await exchange(host.origin, '/api/board', { headers })).status, 200, 'still running after the two minutes');
+  await host.stop();
+  assert.equal(host.launchExpired(), false);
+});
+
+hostTest('a launch link used too late stops Glance as expired', async (t, fixture) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const host = await fixture.open();
+  const late = performance.now() + 120_000;
+  t.mock.method(performance, 'now', () => late);
+  assert.equal((await post(host.origin, '/api/session', { Origin: host.origin }, { launchCode: launchCode(host) })).status, 401);
+  await host.closedPromise;
+  assert.equal(host.launchExpired(), true);
 });
 
 hostTest('streaming byte caps and request saturation release counters without mutation', async (t, fixture) => {

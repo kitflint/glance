@@ -3,7 +3,7 @@ import { lstatSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { startHost, startRefusals } from './host.ts';
 import { chmodHint, isWindows, looksLikeRoot, messages, posixOwnerHome, startSupported } from './platform.ts';
-import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, removeWhenClosed, startText, sweepLaunchPages, writeLaunchPage } from './start.ts';
+import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, openBrowser, parseStartArgs, removeWhenClosed, startText, stopText, sweepLaunchPages, writeLaunchPage } from './start.ts';
 
 /** Linux (GML-U01 Fable return): launch pages go in the home folder itself, where a snap browser can read them. */
 function launchPageHome(): string | undefined {
@@ -62,6 +62,10 @@ if (!startSupported()) {
         process.stdout.write(text.stdout);
         if (text.stderr) process.stderr.write(text.stderr);
         await host.closedPromise;
+        const end = stopText({ terminal, expired: host.launchExpired() });
+        const output = terminal ? process.stdout : process.stderr;
+        output.once('error', () => {}); // A reader that has gone away does not change the exit code.
+        output.write(end.stdout + end.stderr);
       } finally {
         process.removeListener('SIGINT', stop);
         process.removeListener('SIGTERM', stop);

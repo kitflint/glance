@@ -9,7 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { openBoard } from '../src/board.ts';
-import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, removeWhenClosed, startText, sweepLaunchPages, writeLaunchPage } from '../src/start.ts';
+import { boardFolderHint, defaultBoardFolder, ensureBoardFolder, launchLinkPattern, openBrowser, openerCommand, parseStartArgs, removeWhenClosed, startText, stopText, sweepLaunchPages, writeLaunchPage } from '../src/start.ts';
 
 const isWindows = process.platform === 'win32';
 const main = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -198,14 +198,27 @@ test('U01 terminal text, and a pipe never receives the launch link', () => {
   const tty = startText({ ...base, terminal: true, opening: 'opening' });
   assert.equal(tty.stdout, 'Glance is running.\nBoard folder: D:\\Boards\\A (default)\nTrying to open your browser…\n'
     + 'If the browser did not open, open this link in it: http://127.0.0.1:5000/#launch=secretcode\n'
+    + 'The link works once, and only for two minutes. If it is not opened in that time, Glance stops.\n'
     + 'To stop Glance, press Ctrl+C here or choose Quit on the page.\n');
   assert.equal(tty.stderr, '');
-  assert.match(startText({ ...base, terminal: true, opening: 'skipped', isDefault: false }).stdout, /Board folder: D:\\Boards\\A\nBrowser not opened \(--no-open\)\./);
-  assert.match(startText({ ...base, terminal: true, opening: 'not-opened' }).stdout, /Glance could not open your browser\./);
+  const end = 'Open this link in your browser: http://127.0.0.1:5000/#launch=secretcode\n'
+    + 'The link works once, and only for two minutes. If it is not opened in that time, Glance stops.\n'
+    + 'To stop Glance, press Ctrl+C here or choose Quit on the page.\n';
+  assert.equal(startText({ ...base, terminal: true, opening: 'skipped', isDefault: false }).stdout, 'Glance is running.\nBoard folder: D:\\Boards\\A\nBrowser not opened (--no-open).\n' + end);
+  assert.equal(startText({ ...base, terminal: true, opening: 'not-opened' }).stdout, 'Glance is running.\nBoard folder: D:\\Boards\\A (default)\nGlance could not open your browser.\n' + end);
   const pipe = startText({ ...base, terminal: false, opening: 'skipped' });
   assert.equal(pipe.stdout, 'http://127.0.0.1:5000\n');
   assert.doesNotMatch(pipe.stdout + pipe.stderr, /secretcode|launch=/);
   assert.match(pipe.stderr, /^Glance is running\.\nBoard folder: D:\\Boards\\A \(default\)\n/);
+});
+
+test('U17 stop text: the reason, on stdout in a terminal and on stderr when piped', () => {
+  const stopped = 'Glance has stopped.\n';
+  const expired = 'The launch link was not used within two minutes, so Glance has stopped. Start it again for a new link.\n';
+  assert.deepEqual(stopText({ terminal: true, expired: false }), { stdout: stopped, stderr: '' });
+  assert.deepEqual(stopText({ terminal: true, expired: true }), { stdout: expired, stderr: '' });
+  assert.deepEqual(stopText({ terminal: false, expired: false }), { stdout: '', stderr: stopped });
+  assert.deepEqual(stopText({ terminal: false, expired: true }), { stdout: '', stderr: expired });
 });
 
 test('U01 npm start with no folder uses the default folder (piped, temporary LOCALAPPDATA)', { skip: !isWindows && 'Windows CLI check; Linux uses the chain-rule unit test' }, async () => {
@@ -253,6 +266,28 @@ function runMain(root: string, temp: string, execArgv: string[] = [], limit = 20
     child.stderr.on('data', (d) => { err += d; });
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, limit);
     child.once('close', (code) => { clearTimeout(timer); resolve({ code, out, err, timedOut }); });
+  });
+}
+
+// GML-U17: the real program with piped output. A Windows child gets no real SIGTERM, so its own code raises the event there.
+for (const [name, preload, last] of [
+  ['a stop signal', 'let done = false; const write = process.stdout.write.bind(process.stdout); process.stdout.write = (...a) => { const r = write(...a);'
+    + ' if (!done) { done = true; setTimeout(() => process.platform === "win32" ? process.emit("SIGTERM") : process.kill(process.pid, "SIGTERM"), 100); } return r; };',
+    'Glance has stopped.'],
+  ['an unused launch link', 'const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 120000 ? 300 : ms, ...a);',
+    'The launch link was not used within two minutes, so Glance has stopped. Start it again for a new link.'],
+] as const) {
+  test('U17 piped output after ' + name + ': only the origin on stdout, the reason last on stderr', { timeout: 30_000 }, async () => {
+    const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'glance-start-stop-'));
+    try {
+      const run = await runMain(temp, temp, ['--import', 'data:text/javascript,' + encodeURIComponent(preload)]);
+      assert.equal(run.timedOut, false, 'the child ended by itself');
+      assert.equal(run.code, 0);
+      assert.match(run.out, /^http:\/\/127\.0\.0\.1:\d+\n$/);
+      assert.equal(run.err, 'Glance is running.\nBoard folder: ' + temp + '\nTo stop Glance, press Ctrl+C here or choose Quit on the page.\n' + last + '\n');
+    } finally {
+      rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   });
 }
 

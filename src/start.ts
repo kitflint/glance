@@ -205,8 +205,15 @@ export function startText(input: StartTextInput): { stdout: string; stderr: stri
   if (!input.terminal) return { stdout: input.origin + '\n', stderr: ['Glance is running.', folder, stop].join('\n') + '\n' };
   const opening = input.opening === 'opening' ? 'Trying to open your browser…'
     : input.opening === 'skipped' ? 'Browser not opened (--no-open).' : 'Glance could not open your browser.';
-  return {
-    stdout: ['Glance is running.', folder, opening, 'If the browser did not open, open this link in it: ' + input.launchUrl, stop].join('\n') + '\n',
-    stderr: '',
-  };
+  const link = (input.opening === 'opening' ? 'If the browser did not open, open this link in it: ' : 'Open this link in your browser: ') + input.launchUrl;
+  const once = 'The link works once, and only for two minutes. If it is not opened in that time, Glance stops.';
+  return { stdout: ['Glance is running.', folder, opening, link, once, stop].join('\n') + '\n', stderr: '' };
+}
+
+/** GML-U17: what Glance prints once it has stopped, and why. Piped, it goes to stderr: stdout carries only the origin. */
+export function stopText(input: { terminal: boolean; expired: boolean }): { stdout: string; stderr: string } {
+  const text = (input.expired
+    ? 'The launch link was not used within two minutes, so Glance has stopped. Start it again for a new link.'
+    : 'Glance has stopped.') + '\n';
+  return input.terminal ? { stdout: text, stderr: '' } : { stdout: '', stderr: text };
 }

@@ -71,7 +71,11 @@ export const startRefusals = Object.freeze({
   missing: 'The selected board folder does not exist. Make the folder first, then start Glance again.',
 });
 
-type Host = { origin: string; launchUrl: string; closedPromise: Promise<void>; stop: () => Promise<void> };
+type Host = {
+  origin: string; launchUrl: string; closedPromise: Promise<void>; stop: () => Promise<void>;
+  /** GML-U17: true only when Glance stopped because the launch link was not used in time. */
+  launchExpired: () => boolean;
+};
 type BoardState = 'UNINITIALIZED' | 'READY' | 'RECOVERY_ONLY';
 type Body = { value: unknown; bytes: number };
 
@@ -207,6 +211,7 @@ export async function startHost(root: string, options?: {
   let token: string | undefined;
   let expires: number;
   let stopping = false;
+  let launchExpired = false;
   let listenerCloseObserved = false;
   let listenerCloseError: Error | undefined;
   let stopFinalized = false;
@@ -427,7 +432,7 @@ export async function startHost(root: string, options?: {
       }
       if (!matches(body.value.launchCode, code) || performance.now() >= expires) {
         reject(401, 'LAUNCH_REFUSED', 'This launch code is invalid, expired or already used.');
-        if (code && performance.now() >= expires) beginStop();
+        if (code && performance.now() >= expires) { launchExpired = true; beginStop(); }
         return;
       }
       token = randomBytes(32).toString('base64url');
@@ -590,12 +595,13 @@ export async function startHost(root: string, options?: {
   origin = 'http://' + expectedHost;
   code = randomBytes(32).toString('base64url');
   expires = performance.now() + launchLifetime;
-  expiryTimer = setTimeout(beginStop, launchLifetime);
+  expiryTimer = setTimeout(() => { launchExpired = true; beginStop(); }, launchLifetime);
   server.on('error', beginStop);
   return {
     origin,
     launchUrl: origin + '/#launch=' + code,
     closedPromise,
     stop: () => { beginStop(); return closedPromise; },
+    launchExpired: () => launchExpired,
   };
 }
