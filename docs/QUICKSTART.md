@@ -4,8 +4,8 @@
 
 | System | You need |
 | --- | --- |
-| Windows | Windows x64, Node.js 24, from **24.22.1** up, npm **12.2.2**, and a writable directory on a local NTFS volume outside synchronization folders. |
-| Linux | Linux x64 with glibc, such as Ubuntu, Debian or Fedora, plus Node.js 24, from **24.22.1** up, and npm **12.2.2**. Use a private folder inside your home folder on a local filesystem. See [Linux notes](#linux-notes). Linux with musl, such as Alpine, is not supported. |
+| Windows | Windows x64, Node.js 24, from **24.22.1** up, npm **12.2.2** for the source archive, and a writable directory on a local NTFS volume outside synchronization folders. |
+| Linux | Linux x64 with glibc, such as Ubuntu, Debian or Fedora, plus Node.js 24, from **24.22.1** up, and npm **12.2.2** for the source archive. Use a private folder inside your home folder on a local filesystem. See [Linux notes](#linux-notes). Linux with musl, such as Alpine, is not supported. |
 
 Choose one separate empty directory for each new board or restore. Replace the example paths with absolute paths you control.
 
@@ -116,7 +116,7 @@ Reload the original tab to reuse its local session. If that tab or the initial e
 
 1. Choose **Quit** in each open board and confirm that the foreground process exits.
 2. If a board was connected to GitHub, open it once more and choose **Disconnect locally**, then **Quit**. This removes that board's saved sign-in from Windows Credential Manager, or from the desktop keyring on Linux. To remove GitHub access entirely, revoke **KitFlint Glance** under **Authorized GitHub Apps** in your GitHub settings.
-3. Delete the app directory, including `node_modules`. Glance installs no service, scheduled task or registry entry.
+3. Delete the app directory, including `node_modules`. Glance installs no service, scheduled task or registry entry. If you started Glance with `npx`, there is no app directory: npm keeps the package in its own cache, which Glance does not manage.
 4. On Linux, check that no Glance process is left. For example, `pgrep -fa 'src/main.ts|src/mcp-main.ts'` should print nothing. Then delete the lock folder with `rm -r ~/.local/state/kitflint-glance`. To check the keyring, if `secret-tool` is installed, `secret-tool search --all service KitFlint.Glance.GitHub.v1` should find nothing.
 5. Your boards are separate directories. Keep them, back them up, or delete them yourself.
 

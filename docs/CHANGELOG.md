@@ -2,7 +2,7 @@
 
 What a user can see in each version, newest first. What was tested is in [Compatibility](COMPATIBILITY.md).
 
-## 0.3.0 (not yet released)
+## 0.3.0
 
 **Start and install**
 
@@ -33,6 +33,7 @@ What a user can see in each version, newest first. What was tested is in [Compat
 **Moving from 0.2.0**
 
 - A board made with 0.2.0 opens in 0.3.0 without a conversion step. Keep a full private backup first.
+- With no folder given, 0.3.0 uses the default board folder. To open the board you already have, pass its folder with `--root`.
 - Once a board lists project folders, 0.2.0 refuses to open it and says that the board requires recovery. The board still opens in 0.3.0.
 
 ## 0.2.0 (11 December 2026)

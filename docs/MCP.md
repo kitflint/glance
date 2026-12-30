@@ -6,6 +6,8 @@ A compatible local MCP client can start a stdio connection against a saved board
 
 The quickest way is the connection helper. It prints the exact Claude Code command and the Claude Desktop JSON for your board, with the real paths of your Node executable, Glance and the board filled in. It writes nothing, so you stay in charge of your assistant's settings:
 
+The examples below are for the source archive, where the paths point into the unpacked directory. The npm package holds the same two programs under the names `kitflint-glance-mcp` and `kitflint-glance-mcp-setup`. Connecting an assistant to a Glance that was started with `npx` has not been tested yet.
+
 ~~~powershell
 & "C:/Tools/node/node.exe" "D:/Apps/kitflint-glance/src/mcp-setup.ts" --root "$HOME/Boards/MyProject"
 ~~~

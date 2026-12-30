@@ -9,7 +9,7 @@
 [![Local MCP](https://img.shields.io/badge/MCP-local%20stdio-6f42c1)](docs/MCP.md)
 
 > [!IMPORTANT]
-> **v0.3.0 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there. Tested on Windows 11, and on Linux in Ubuntu 24.04, Ubuntu 26.04 and Fedora 45 containers and Ubuntu 24.04 under WSLg, with Node.js 24.22.1 and npm 12.2.2. No Linux desktop install has been tested yet.
+> **v0.3.0 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there. The v0.3.0 code was tested on Windows 11, and in GitHub's automated run on Windows Server 2025, Ubuntu 24.04 and Ubuntu 26.04, with Node.js 24.22.1, the newest Node.js 24 and npm 12.2.2. Fedora 45 and a first run on Ubuntu 24.04 under WSLg were last tested with v0.2.0. No Linux desktop install has been tested yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/glance-board-dark.png">
@@ -65,6 +65,8 @@ npm start
 
 For this way, `npm start -- --root ...` and `npm start -- --no-open` are the forms.
 
+### First steps on the board
+
 1. Edit and save a task. Workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), GitHub issue state and current human acceptance are separate. Use **Review task** to record what you checked.
 2. Use **Public report** to preview a shareable snapshot. Keep a full private JSON backup for restoration.
 3. Choose **Quit** and confirm that the foreground process exits before reopening.
@@ -85,11 +87,13 @@ Each board also shows a small **Sessions** strip: one tile for each SmartZone se
 - **One small file for SmartZone, only when you ask.** If you run the SmartZone preview and choose **Save cheap handover now** on a session, Glance writes one handover request file into SmartZone's private state folder. Without that click Glance writes nothing there.
 - **The local board loads nothing from the network.** No ads, analytics, trackers or remote assets. GitHub is contacted only by the sign-in, selection, refresh, publication and inspection actions you start.
 - **No service, scheduled task or registry entry.** Glance installs none. It runs as a foreground process in its terminal until you choose **Quit** or press Ctrl+C.
-- **Removing it.** Choose **Quit** in each open board; if a board was connected to GitHub, open it once more and choose **Disconnect locally**, then **Quit**. Then delete the app directory, including `node_modules`. On Linux, also delete `~/.local/state/kitflint-glance`. Your boards are separate folders: keep them, back them up or delete them yourself. Full steps: [Remove Glance](docs/QUICKSTART.md#remove-glance).
+- **Removing it.** Choose **Quit** in each open board; if a board was connected to GitHub, open it once more and choose **Disconnect locally**, then **Quit**. Then delete the app directory, including `node_modules`. If you started Glance with `npx`, there is no app directory: npm keeps the package in its own cache, which Glance does not manage. On Linux, also delete `~/.local/state/kitflint-glance`. Your boards are separate folders: keep them, back them up or delete them yourself. Full steps: [Remove Glance](docs/QUICKSTART.md#remove-glance).
 
 ## Connect your AI assistant (MCP)
 
 Glance includes a local MCP server over stdio, with no network listener. It is read-only by default with seven tools; a guarded update tool is added only with the final argument `--allow-writes`. Replace the example paths with your own absolute paths.
+
+The examples below are for the source archive, where the paths point into the unpacked directory. The npm package holds the same two programs under the names `kitflint-glance-mcp` and `kitflint-glance-mcp-setup`. Connecting an assistant to a Glance that was started with `npx` has not been tested yet.
 
 Claude Code (tested 2.1.325 on Windows):
 
