@@ -32,9 +32,10 @@ npx kitflint-glance
 
 Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Glance\Board` on Windows, `~/.local/share/kitflint-glance/board` on Linux), makes it if it is missing, and opens your browser. Opening the browser by itself was checked on Windows; it is not tested on Ubuntu yet. Add `--no-open` to skip the browser. To stop Glance, press Ctrl+C in that terminal or choose **Quit** on the page.
 
-To keep a board somewhere else, pass `--root`. On Windows, use a folder that already exists on a local NTFS volume:
+To keep a board somewhere else, pass `--root`. On Windows, use a folder on a local NTFS volume and make it first (the first line, in PowerShell):
 
 ~~~powershell
+New-Item -ItemType Directory -Force "$HOME/Boards/MyProject"
 npx kitflint-glance --root "$HOME/Boards/MyProject"
 ~~~
 
@@ -49,7 +50,7 @@ If the browser does not open, open the printed link within two minutes and keep 
 
 ### From the source archive
 
-You need Windows x64 or Linux x64 (glibc), Node.js 24, from **24.22.1** up, and npm **12.2.2**. Download the source archive from the [v0.3.0 release](https://github.com/kitflint/glance/releases/tag/v0.3.0), unpack it and open a terminal in that directory.
+You need Windows x64 or Linux x64 (glibc), Node.js 24, from **24.22.1** up, and npm **12.2.2**. Download the source archive `kitflint-glance-0.3.0-source.zip` from the [v0.3.0 release](https://github.com/kitflint/glance/releases/tag/v0.3.0), unpack it and open a terminal in that directory.
 
 ~~~sh
 node --version   # v24.22.1 or a later v24
@@ -63,12 +64,12 @@ Then start Glance with one command:
 npm start
 ~~~
 
-For this way, `npm start -- --root ...` and `npm start -- --no-open` are the forms.
+For this way, `npm start -- --root ...` and `npm start -- --no-open` are the forms. Both together: `npm start -- --root ... --no-open`, with only one `--`.
 
 ### First steps on the board
 
-1. Edit and save a task. Workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), GitHub issue state and current human acceptance are separate. Use **Review task** to record what you checked.
-2. Use **Public report** to preview a shareable snapshot. Keep a full private JSON backup for restoration.
+1. On a new board, choose **Create sample board**, or enter a project name and choose **Create blank board**. Then edit and save a task. Workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), GitHub issue state and current human acceptance are separate. Use **Review task** to record what you checked.
+2. Open **More** and choose **Public report** to preview a shareable snapshot. For restoration, keep a full private JSON backup: **More**, then **Prepare export**.
 3. Choose **Quit** and confirm that the foreground process exits before reopening.
 
 ## The Sessions strip
