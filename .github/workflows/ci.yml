@@ -1,5 +1,6 @@
 # KitFlint Glance CI (GML-16; rules approved by the owner in GML-03 on 17 November 2026, for this one workflow only):
 # no secrets, a read-only token, no pull_request_target, no live GitHub provider calls and no publishing.
+# The run keeps the npm package file it tested as an artifact for 30 days (GML-U02); nothing is published from here.
 # Runner labels are checked on the push day. macOS runners are on hold with macOS.
 name: CI
 
@@ -108,6 +109,8 @@ jobs:
           node --test test/github-vault.test.ts'
         env:
           KFG_KEYRING_EXPECT: secret-service
+      - name: Package from a local file, started with npx (GML-U02; nothing is published)
+        run: node test/package-check.mjs --strict-npx
       - name: Browser journeys (exact-pinned playwright-core outside the lockfile, O1)
         run: |
           # Ubuntu 24.04 and later restrict unprivileged user namespaces, which the Chromium sandbox needs.
@@ -124,3 +127,69 @@ jobs:
           for journey in review-journey security-journey; do
             echo "::group::$journey (narrow)"; KFG_JOURNEY_WIDTH=narrow node "test/$journey.mjs"; echo "::endgroup::"
           done
+
+  package-file:
+    name: npm package file (ubuntu-24.04, Node 24.22.1; kept, not published)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Pin npm
+        run: |
+          npm install --global "npm@${NPM_VERSION}" --no-audit --no-fund
+          test "$(node --version)" = "v${NODE_VERSION}"
+          node --version
+          test "$(npm --version)" = "${NPM_VERSION}"
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build, check and keep the npm package file (nothing is published)
+        run: |
+          node test/package-check.mjs --strict-npx --keep
+          sha256sum kitflint-glance-*.tgz | tee package-sha256.txt
+          tar -tzf kitflint-glance-*.tgz | sort
+      - name: Keep the tested package file as an artifact of this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: |
+            kitflint-glance-*.tgz
+            package-sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  package-file-windows:
+    name: The same npm package file on Windows (windows-2025, Node 24.22.1)
+    needs: package-file
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Pin npm
+        shell: bash
+        run: |
+          npm install --global "npm@${NPM_VERSION}" --no-audit --no-fund
+          test "$(node --version)" = "v${NODE_VERSION}"
+          node --version
+          test "$(npm --version)" = "${NPM_VERSION}"
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch the package file the Ubuntu job kept
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: pkg
+      - name: Check its SHA-256 and start it with npx (nothing is published)
+        shell: bash
+        run: |
+          (cd pkg && sha256sum -c package-sha256.txt)
+          node test/package-check.mjs --tgz "$(ls pkg/kitflint-glance-*.tgz)" --strict-npx
