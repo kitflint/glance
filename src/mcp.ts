@@ -214,7 +214,7 @@ function cachedPublication(snapshot: Snapshot, taskId?: string) {
 }
 
 export function createGlanceMcpServer(reader: BoardReader, change?: BoardChange): McpServer {
-  const server = new McpServer({ name: 'kitflint-glance', version: '0.3.0' });
+  const server = new McpServer({ name: 'kitflint-glance', version: '0.3.1' });
 
   server.registerTool('glance_read_overview', {
     inputSchema: z.strictObject({}),

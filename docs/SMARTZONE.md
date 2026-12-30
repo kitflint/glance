@@ -4,7 +4,7 @@ SmartZone is the session meter inside Glance. It shows how large each Claude Cod
 cache is still warm, and what the next message is likely to cost. When you allow it, it also helps you hand a long
 session over to a fresh one.
 
-- **Status:** SmartZone is a preview in v0.3.0.
+- **Status:** SmartZone is a preview in v0.3.1.
 - **What it never does:** it never sends a message to keep a cache warm, and it never makes a network call.
 - **What it reads and keeps:** it reads Claude Code's session log only for token counts, and its records hold no
   prompt or reply text. When a handover file passes its content checks, a copy of it (up to its first 256 KB) is kept

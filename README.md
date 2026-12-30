@@ -9,7 +9,7 @@
 [![Local MCP](https://img.shields.io/badge/MCP-local%20stdio-6f42c1)](docs/MCP.md)
 
 > [!IMPORTANT]
-> **v0.3.0 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there. The v0.3.0 code was tested on Windows 11, and in GitHub's automated run on Windows Server 2025, Ubuntu 24.04 and Ubuntu 26.04, with Node.js 24.22.1, the newest Node.js 24 and npm 12.2.2. Fedora 45 and a first run on Ubuntu 24.04 under WSLg were last tested with v0.2.0. No Linux desktop install has been tested yet.
+> **v0.3.1 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there. The v0.3.1 code was tested on Windows 11, and in GitHub's automated run on Windows Server 2025, Ubuntu 24.04 and Ubuntu 26.04, with Node.js 24.22.1, the newest Node.js 24 and npm 12.2.2. Fedora 45 and a first run on Ubuntu 24.04 under WSLg were last tested with v0.2.0. No Linux desktop install has been tested yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/glance-board-dark.png">
@@ -18,7 +18,7 @@
 
 <sub>The Glance board in light mode (dark mode follows your computer's setting: [dark picture](docs/images/glance-board-dark.png)), captured from smartzone commit bbaf42c with the editable sample board and no sessions running: the Sessions strip stays empty unless you run the SmartZone preview. All data is synthetic.</sub>
 
-Glance is a free, MIT-licensed, local-first project board. v0.3.0 runs on Windows x64 and Linux x64 (glibc); macOS isn't supported yet. Use the visual dashboard to see the saved revision, focus, milestones, workstreams and evidence. Create a blank board or try the editable sample without an assistant or GitHub account.
+Glance is a free, MIT-licensed, local-first project board. v0.3.1 runs on Windows x64 and Linux x64 (glibc); macOS isn't supported yet. Use the visual dashboard to see the saved revision, focus, milestones, workstreams and evidence. Create a blank board or try the editable sample without an assistant or GitHub account.
 
 **Website and setup guide with screenshots: [kitflint.com/glance](https://kitflint.com/glance/)**
 
@@ -46,11 +46,11 @@ mkdir -p ~/boards/my-project && chmod 700 ~/boards/my-project
 npx kitflint-glance --root "$HOME/boards/my-project"
 ~~~
 
-If the browser does not open, open the printed link within two minutes and keep it private: it carries a one-use launch code. If the link is not opened in that time, Glance stops by itself; start it again for a new link. The [Quickstart](docs/QUICKSTART.md) covers certificates, the Linux folder and keyring rules, restoring a backup and removing Glance.
+If the browser does not open, open the printed link within two minutes and keep it private: it carries a one-use launch code. If the link is not opened in that time, Glance stops by itself and says so in the terminal; start it again for a new link. The [Quickstart](docs/QUICKSTART.md) covers certificates, the Linux folder and keyring rules, restoring a backup and removing Glance.
 
 ### From the source archive
 
-You need Windows x64 or Linux x64 (glibc), Node.js 24, from **24.22.1** up, and npm **12.2.2**. If `npm --version` shows another version, the [Quickstart](docs/QUICKSTART.md#prepare-the-source-directory) shows how to put npm 12.2.2 into a folder of its own. Download the source archive `kitflint-glance-0.3.0-source.zip` from the [v0.3.0 release](https://github.com/kitflint/glance/releases/tag/v0.3.0), unpack it and open a terminal in that directory.
+You need Windows x64 or Linux x64 (glibc), Node.js 24, from **24.22.1** up, and npm **12.2.2**. If `npm --version` shows another version, the [Quickstart](docs/QUICKSTART.md#prepare-the-source-directory) shows how to put npm 12.2.2 into a folder of its own. Download the source archive `kitflint-glance-0.3.1-source.zip` from the [v0.3.1 release](https://github.com/kitflint/glance/releases/tag/v0.3.1), unpack it and open a terminal in that directory.
 
 ~~~sh
 node --version   # v24.22.1 or a later v24
@@ -70,7 +70,7 @@ The default board folder and the launch link are as described for `npx` above. F
 
 1. On a new board, choose **Create sample board**, or enter a project name and choose **Create blank board**. Then edit and save a task. Three things are kept apart: the task's workflow status (**Planned**, **In progress**, **Needs review** or **Blocked**), whether its linked GitHub issue is open or closed, and whether a person has accepted the work and that acceptance is still up to date. Use **Review task** to record what you checked. On **Overview**, **What these words mean** explains **Accepted** and **Review out of date**.
 2. Open **More** and choose **Public report** to preview a shareable snapshot. For restoration, keep a full private JSON backup: **More**, then **Prepare export**.
-3. Choose **Quit**, then check in the terminal that Glance has stopped before you open the board again. It has stopped when the terminal shows its prompt again.
+3. Choose **Quit**, then check in the terminal that Glance has stopped before you open the board again. It has stopped when the terminal shows **Glance has stopped.**
 
 ## The Sessions strip
 
@@ -141,7 +141,7 @@ Other clients that launch a local stdio server, such as Cursor, are untested. As
 
 ## Honest about what it is
 
-Glance has no ads or trackers and loads no remote assets for the local board. Glance displays evidence locations without opening or verifying them. GitHub is optional and uses the KitFlint Glance GitHub App only after you sign in. On Windows, developer-operated checks covered the local board, both GitHub starting journeys against a private test repository, and local MCP with Claude Desktop and Claude Code. On Linux, the full test suite and the browser journeys passed in containers, and a first run passed under WSLg. On 8 December 2026 the live GitHub flow (sign-in, import, a title-only publication, revocation and disconnect) passed on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring; no real Ubuntu desktop login was tested. MCP clients have not been tested on Linux yet. A fresh download of the v0.1.0 source package passed a clean install, the full test suite and the browser journeys. The npm package was started from its package file with npx in the automated checks, on Windows and on Linux, with npm 12.2.2. An install from the npm registry was not tested before this release. After the package was published there, `npx kitflint-glance@0.3.0` was started once from the registry on Windows 11 and once on Linux in a Debian 12 container, with npm 12.2.2; each time the board page answered. Pre-release usability walkthroughs were simulated, not run with real users, so independent first-user setup remains unverified. See [Compatibility](docs/COMPATIBILITY.md) for the tested scope.
+Glance has no ads or trackers and loads no remote assets for the local board. Glance displays evidence locations without opening or verifying them. GitHub is optional and uses the KitFlint Glance GitHub App only after you sign in. On Windows, developer-operated checks covered the local board, both GitHub starting journeys against a private test repository, and local MCP with Claude Desktop and Claude Code. On Linux, the full test suite and the browser journeys passed in containers, and a first run passed under WSLg. On 8 December 2026 the live GitHub flow (sign-in, import, a title-only publication, revocation and disconnect) passed on Ubuntu 24.04 under WSL2 with WSLg and GNOME Keyring; no real Ubuntu desktop login was tested. MCP clients have not been tested on Linux yet. A fresh download of the v0.1.0 source package passed a clean install, the full test suite and the browser journeys. The npm package was started from its package file with npx in the automated checks, on Windows and on Linux, with npm 12.2.2. For v0.3.0, an install from the npm registry was not tested before the release. After the package was published there, `npx kitflint-glance@0.3.0` was started once from the registry on Windows 11 and once on Linux in a Debian 12 container, with npm 12.2.2; each time the board page answered. v0.3.1 was not started from the registry before its own release. Pre-release usability walkthroughs were simulated, not run with real users, so independent first-user setup remains unverified. See [Compatibility](docs/COMPATIBILITY.md) for the tested scope.
 
 Found a bug? [Open an issue](https://github.com/kitflint/glance/issues/new/choose) with synthetic data only, never launch links, codes, tokens or private board data.
 

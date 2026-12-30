@@ -1,6 +1,6 @@
 # Quickstart
 
-**v0.3.0 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there.
+**v0.3.1 · Windows x64 and Linux x64.** macOS isn't supported yet; Glance won't start there.
 
 | System | You need |
 | --- | --- |
@@ -21,7 +21,7 @@ Glance keeps its board in a private per-user folder (`%LOCALAPPDATA%\KitFlint\Gl
 
 To keep a board somewhere else, use `npx kitflint-glance --root` with the folder's absolute path. The folder rules and the next steps are in [Open a board](#open-a-board).
 
-An install from the npm registry was not tested before this release. After the package was published there, `npx kitflint-glance@0.3.0` was started once from the registry on Windows 11 and once on Linux in a Debian 12 container, with npm 12.2.2; each time the board page answered. To run Glance from the source archive instead, go on with the next section.
+For v0.3.0, an install from the npm registry was not tested before the release. After the package was published there, `npx kitflint-glance@0.3.0` was started once from the registry on Windows 11 and once on Linux in a Debian 12 container, with npm 12.2.2; each time the board page answered. v0.3.1 was not started from the registry before its own release. To run Glance from the source archive instead, go on with the next section.
 
 ## Prepare the source directory
 
@@ -92,18 +92,18 @@ Developer-operated checks ran the foreground `npm start` workflow on a synthetic
    npm start -- --root "$HOME/boards/my-project"
    ~~~
 
-2. In a terminal, Glance opens your browser on the launch link and prints the same link. If the browser did not open, open the link yourself within two minutes. If the link is not opened in that time, Glance stops by itself and the terminal shows its prompt again. Run the start command again for a new link.
+2. In a terminal, Glance opens your browser on the launch link and prints the same link. If the browser did not open, open the link yourself within two minutes. If the link is not opened in that time, Glance stops by itself and says so in the terminal. Run the start command again for a new link.
    1. To skip the browser, add `--no-open` at the end of the start command: `npm start -- --no-open`, or with your own folder `npm start -- --root "$HOME/Boards/MyProject" --no-open` on Windows and `npm start -- --root "$HOME/boards/my-project" --no-open` on Linux. The `--` stands only once. Without the `--`, npm 12.2.2 takes the option for itself and stops with an error.
    2. The full link contains a one-use launch code. Keep it private and out of logs, chats and issue reports. The code works once only and stops working after two minutes.
    3. On Windows the browser is handed the link itself, so the code is on a process command line, which other programs on the same PC may be able to read. To keep it off the command line, start with `--no-open` and open the printed link yourself.
    4. On Linux the browser is handed a private launch page rather than the link, so the one-use code never appears in the process list other users can read. The page is `launch.html` (mode 0600) in a new folder named `kitflint-glance-open-` plus six characters (mode 0700), directly in your home folder, so that a sandboxed browser such as Ubuntu's default Firefox snap can open it. It is removed when Glance stops or after two minutes, and a folder left behind by a Glance that was killed is removed at the next start. Glance does not write the page if others can change your home folder. If the browser still shows an error, the printed link works.
    5. On Linux, an existing default board folder must be mode 0700.
-   6. Piped output gives only the origin, and Glance then opens no browser.
+   6. When you pipe the output, standard output holds only the address, and Glance opens no browser. The other lines, such as **Glance has stopped.**, go to standard error.
    7. Glance accepts at most 16 open connections at once on its local port and closes any further one straight away. If a page stops loading while many Glance tabs or tools are open, close some of them and reload.
 3. Choose **Create sample board** to explore synthetic tasks or enter a project name and choose **Create blank board**. For an existing private backup, see [Backup and recovery](BACKUP-RECOVERY.md).
 4. Choose **Add task** to add a task, or **Edit task** to change one, and then **Save changes**. Inspect the saved revision, task details, evidence and next actions on the dashboard. If the board was changed somewhere else while you were editing, Glance shows the current values beside your draft. Compare them. Then choose **Reload saved board** to set your draft aside, or, if the edit still fits, **Reapply draft** to put your values back into the form and save again. If Glance says that the save outcome is unknown, it cannot tell whether your change was saved: use **Compare with saved board** before you make another change. On **Overview**, **What these words mean** explains words such as **Accepted** and **Criteria**.
 5. Open **More** and choose **Prepare export**, then choose **Download JSON backup** to save the full private backup. For a shareable copy, choose **Public report** in the same menu, then **Prepare public preview**, inspect the preview and tick **I reviewed these exact public contents and want to download them.** before downloading. See [Export and restore](BACKUP-RECOVERY.md#export-and-restore).
-6. Choose **Quit**, then check in the terminal that Glance has stopped. It has stopped when the terminal shows its prompt again. Ctrl+C in that terminal also asks Glance to stop. Closing the tab alone does not show that Glance has stopped. To reopen, start Glance with the same board directory and open its new launch link.
+6. Choose **Quit**, then check in the terminal that Glance has stopped. It has stopped when the terminal shows **Glance has stopped.** Ctrl+C in that terminal also asks Glance to stop. Closing the tab alone does not show that Glance has stopped. To reopen, start Glance with the same board directory and open its new launch link.
 
 Reload the original tab to keep using its session. If that tab is lost, or the first opening of the launch link was cut off, stop Glance, check in the terminal that it has stopped, and start it again. Glance stores its live board in `glance.sqlite` in the selected board directory. SQLite can keep helper files beside it; their names start with `glance.sqlite-`.
 

@@ -1,7 +1,7 @@
 # SmartZone core (preview)
 
 SmartZone is a feature name inside Glance. This folder is its core, built against the SmartZone contract, revision 3.
-It ships with Glance v0.3.0 as a preview.
+It ships with Glance v0.3.1 as a preview.
 For using it, see the [SmartZone guide](../docs/SMARTZONE.md); for what it stores, see [Privacy](../docs/PRIVACY.md#smartzone-session-meter).
 
 - **What it does:** it reads Claude Code's session log and status-line input, and keeps one small record per session

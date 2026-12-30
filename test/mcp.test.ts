@@ -293,6 +293,7 @@ childCase('modern client reads exact envelopes, refuses stale requests and prese
   const before = inventory(fixture.root);
   await withClient(fixture, async (client, call, list) => {
     assert.equal(client.getServerVersion()?.name, 'kitflint-glance');
+    assert.equal(client.getServerVersion()?.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
     const { tools } = await list();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [...expectedTools].sort());
     for (const tool of tools) {

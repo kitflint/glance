@@ -2,7 +2,29 @@
 
 What a user can see in each version, newest first. What was tested is in [Compatibility](COMPATIBILITY.md).
 
-## 0.3.0
+## 0.3.1
+
+**In the terminal**
+
+- When Glance has stopped, the terminal says so: "Glance has stopped." After Ctrl+C this stands on a line of its own.
+- If the launch link is not used within two minutes, the terminal says that this is why Glance has stopped, and that a new start gives a new link.
+- The start text says that the link works once, and only for two minutes. With `--no-open`, or when the browser could not be opened, the line with the link begins "Open this link in your browser:".
+
+**On the page**
+
+- The page says "Glance" where it said "host".
+
+**In the guides**
+
+- The Quickstart shows how to put npm 12.2.2 into a folder of its own, gives the `--root` example for Windows and for Linux, and uses the names of the buttons as they stand on the page.
+
+**Moving from 0.3.0**
+
+- A board made with 0.3.0 opens in 0.3.1 without a conversion step.
+- With npm, `npx kitflint-glance@0.3.1` starts this version.
+- If you use the source archive, unpack the new one into a new directory, install it there, and start it with the same board folder as before.
+
+## 0.3.0 (30 December 2026)
 
 **Start and install**
 

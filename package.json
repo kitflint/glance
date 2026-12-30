@@ -1,6 +1,6 @@
 {
   "name": "kitflint-glance",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "license": "MIT",
   "description": "Local-first project board for Windows and Linux, with a local MCP server.",
