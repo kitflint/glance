@@ -380,7 +380,7 @@ export async function startHost(root: string, options?: {
       return;
     }
     if (path !== '/api/session' && !authorized(req)) {
-      reject(401, 'SESSION_REQUIRED', 'Open the existing Glance tab or restart the host.');
+      reject(401, 'SESSION_REQUIRED', 'Open the existing Glance tab or restart Glance.');
       return;
     }
     if (method === 'GET') {
@@ -439,7 +439,7 @@ export async function startHost(root: string, options?: {
 
     // A request admitted before Quit or token revocation cannot enter Board after reading its body.
     if (!authorized(req)) {
-      reject(401, 'SESSION_REQUIRED', 'Open the existing Glance tab or restart the host.');
+      reject(401, 'SESSION_REQUIRED', 'Open the existing Glance tab or restart Glance.');
       return;
     }
     if (path === '/api/quit') {

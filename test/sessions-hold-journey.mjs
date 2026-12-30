@@ -23,7 +23,7 @@ mkdirSync(state, { mode: 0o700 });
 const boardName = 'Sessions hold board';
 const taskTitle = 'Hold journey task';
 const lostText = 'The response was lost. Check the saved review history; this submission cannot be confirmed.';
-const accessText = 'Return to the tab that opened this board, or restart the local host and use its new launch link.';
+const accessText = 'Return to the tab that opened this board, or restart Glance and use its new launch link.';
 
 let stage = 'seed a board with one task to review';
 let context;
@@ -132,7 +132,7 @@ try {
 
   stage = 'the Sessions strip gets 401: access screen, the review and its message stay';
   await page.route(first.origin + '/api/sessions', (route) => route.fulfill({ status: 401, contentType: 'application/json',
-    body: JSON.stringify({ ok: false, error: { code: 'SESSION_REQUIRED', message: 'Open the existing Glance tab or restart the host.' } }) }));
+    body: JSON.stringify({ ok: false, error: { code: 'SESSION_REQUIRED', message: 'Open the existing Glance tab or restart Glance.' } }) }));
   await page.locator('#access-panel').waitFor({ state: 'visible', timeout: 15000 });
   assert.equal(await page.locator('#access-message').textContent(), accessText);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('kitflint.glance.session')), null, 'the token is forgotten');

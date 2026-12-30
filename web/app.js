@@ -36,7 +36,7 @@ let initiated = new Set();
 
 class RequestFailure extends Error {
   constructor(payload, status) {
-    super(payload?.error?.message ?? 'The local host did not return a usable response.');
+    super(payload?.error?.message ?? 'Glance did not return a usable response.');
     this.code = payload?.error?.code ?? 'INVALID_RESPONSE';
     this.fields = payload?.error?.fields ?? [];
     this.current = payload?.current;
@@ -184,7 +184,7 @@ function handleReadFailure(error) {
   } else if (error instanceof RequestFailure && error.status === 401) {
     accessPanel();
   } else {
-    notice(error instanceof RequestFailure ? error.message : 'Host unavailable', true);
+    notice(error instanceof RequestFailure ? error.message : 'Glance does not answer. Check in the terminal whether it is still running.', true);
   }
 }
 
@@ -786,7 +786,7 @@ async function refreshReviewHistory() {
   try {
     const fresh = await api('/api/board');
     if (!fresh.initialized || fresh.snapshot.boardId !== record.base.snapshot.boardId) {
-      reviewMessage('The original board could not be confirmed. Keep your draft and check the host.');
+      reviewMessage('The original board could not be confirmed. Keep your draft and check in the terminal which board folder Glance has open.');
       return;
     }
     accept(fresh);
@@ -801,7 +801,7 @@ async function refreshReviewHistory() {
       record.mode = 'blocked';
       handleReadFailure(error);
     }
-    reviewMessage('Saved review history could not be read. ' + (error instanceof RequestFailure ? error.message : 'Host unavailable.'));
+    reviewMessage('Saved review history could not be read. ' + (error instanceof RequestFailure ? error.message : 'Glance does not answer.'));
   } finally {
     record.busy = false;
     setReviewControls();
@@ -1283,9 +1283,9 @@ async function checkOutcome() {
     } else if (error instanceof RequestFailure && error.status === 401) {
       accessPanel();
       record.mode = 'blocked';
-      formErrors(['Open the existing tab or restart the host.'], [], 'Session unavailable');
+      formErrors(['Open the existing tab or restart Glance.'], [], 'Session unavailable');
     } else {
-      formErrors([error instanceof RequestFailure ? error.message : 'Host unavailable'], [], 'Saved board could not be checked');
+      formErrors([error instanceof RequestFailure ? error.message : 'Glance does not answer.'], [], 'Saved board could not be checked');
     }
   } finally {
     record.busy = false;
@@ -1663,7 +1663,7 @@ function setGithubPanel(open, focus = false) {
 function githubVisible(epoch) { return epoch === githubPanelEpoch && !id('github-panel').hidden && !quitting; }
 
 function githubError(error) {
-  githubMessage(error instanceof RequestFailure ? error.message : 'The GitHub panel could not reach the local host.');
+  githubMessage(error instanceof RequestFailure ? error.message : 'The GitHub panel could not reach Glance.');
   if (error instanceof RequestFailure && (error.status === 401 || error.code === 'RECOVERY_REQUIRED')) handleReadFailure(error);
 }
 
@@ -2668,7 +2668,7 @@ async function quit() {
     id('check-host').focus();
   } catch (error) {
     if (!(error instanceof RequestFailure)) {
-      notice('Host unavailable. Check the terminal for process exit.', true);
+      notice('Glance does not answer. Check in the terminal whether it has stopped.', true);
     } else {
       handleReadFailure(error);
     }
@@ -2683,9 +2683,9 @@ async function checkHost() {
   id('check-host').disabled = true;
   try {
     await fetch('/', { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(3500) });
-    notice('The listener still responded. Check the terminal for process exit.');
+    notice('Glance still answers. Check in the terminal whether it has stopped.');
   } catch {
-    notice('Host unavailable');
+    notice('Glance no longer answers. Check in the terminal that it has stopped.');
   } finally {
     id('check-host').disabled = false;
   }
@@ -2835,7 +2835,7 @@ async function connectSession() {
       token = sessionStorage.getItem(sessionKey);
     }
   } catch {
-    accessPanel('Restart the local host and use its new launch link. The previous exchange cannot be repeated.');
+    accessPanel('Restart Glance and use its new launch link. A launch link works once only, and only for two minutes.');
     return;
   }
   if (token) {

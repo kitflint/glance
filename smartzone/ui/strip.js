@@ -157,7 +157,7 @@ export function mountStrip(root, { load, ask, storage = window.sessionStorage, i
           if (pending.has(s.id)) return;
           pending.add(s.id);
           let r;
-          try { r = await ask(s.id); } catch { r = { ok: false, message: 'Glance could not reach the local host.' }; }
+          try { r = await ask(s.id); } catch { r = { ok: false, message: 'This page could not reach Glance.' }; }
           finally { pending.delete(s.id); }
           answers.set(s.id, r.message);
           render();

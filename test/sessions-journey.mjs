@@ -191,7 +191,7 @@ try {
 
   // Branch review H3: a token the host no longer accepts goes back to the access screen instead of polling for ever.
   const refused = (route) => route.fulfill({ status: 401, contentType: 'application/json',
-    body: JSON.stringify({ ok: false, error: { code: 'SESSION_REQUIRED', message: 'Open the existing Glance tab or restart the host.' } }) });
+    body: JSON.stringify({ ok: false, error: { code: 'SESSION_REQUIRED', message: 'Open the existing Glance tab or restart Glance.' } }) });
   stage = 'R170 C11: the pop-out opens before the page\'s session ends';
   await strip.getByRole('button', { name: 'Pop out' }).click();
   await page.waitForFunction(() => window.documentPictureInPicture?.window?.document.querySelectorAll('.session-tile').length === 2, null, { timeout: 8000 });

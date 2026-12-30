@@ -454,6 +454,8 @@ try {
   stage = 'quit first host and positively observe process and listener closure';
   await page.getByRole('button', { name: 'Quit', exact: true }).click();
   await page.getByText('Shutdown requested', { exact: true }).waitFor();
+  assert.equal(await page.locator('#shutdown p').textContent(), 'Check in the terminal that Glance has stopped before you start it again.');
+  assert(await page.getByRole('button', { name: 'Check whether Glance has stopped', exact: true }).isVisible(), 'the shutdown screen names its button');
   confirmedClosures.push({ pid: primary.pid, ...await primary.verifyExit(first.origin), listenerClosed: true });
 
   stage = 'reopen exact revision and verify narrow layout';

@@ -28,7 +28,7 @@
     <p id="notice" class="notice" role="status" aria-live="polite">Connecting to the local board…</p>
     <section id="access-panel" class="panel gate" hidden>
       <h2>Open the existing Glance tab</h2>
-      <p id="access-message">Return to the tab that opened this board, or restart the local host and use its new launch link.</p>
+      <p id="access-message">Return to the tab that opened this board, or restart Glance and use its new launch link.</p>
     </section>
     <section id="initialization" class="gate" hidden aria-labelledby="start-title">
       <h2 id="start-title">Start a local board</h2>
@@ -71,8 +71,8 @@
     </section>
     <section id="shutdown" class="panel gate" hidden aria-labelledby="shutdown-title">
       <h2 id="shutdown-title">Shutdown requested</h2>
-      <p>Confirm the host process has exited in the terminal before restarting.</p>
-      <button id="check-host" type="button">Check host</button>
+      <p>Check in the terminal that Glance has stopped before you start it again.</p>
+      <button id="check-host" type="button">Check whether Glance has stopped</button>
     </section>
 
     <section id="board" hidden aria-labelledby="project-name">
@@ -199,7 +199,7 @@
           <summary>Continue a review cycle</summary>
           <ol>
             <li>Stop assistant and MCP writers connected to this board.</li>
-            <li>Download and retain its full current backup. Quit the host and confirm it exited. Keep the old board directory.</li>
+            <li>Download and retain its full current backup. Quit Glance, then check in the terminal that it has stopped. Keep the old board directory.</li>
             <li>Launch Glance in a new empty directory. Import the backup with Continue review cycle and confirm retention.</li>
             <li>Verify the new board and keep the chain of predecessor backups. Point assistants to the new directory only after verification.</li>
           </ol>
