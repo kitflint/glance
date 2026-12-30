@@ -15,7 +15,8 @@
      "checkedOn": "2026-12-02"
     },
     "testedVersions": [
-     "2.1.334"
+     "2.1.334",
+     "2.1.358"
     ]
    },
    "handoverReserveTokens": {

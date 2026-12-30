@@ -326,7 +326,7 @@ test("GML-S09: doctor's compaction-point line uses Claude Code's records only, n
   const codex = { ...newRecord({ sessionId: B, projectRoot: w.root, now: new Date(now).toISOString() }), tool: 'codex', toolVersion: '0.153.0' };
   writeJsonAtomic(join(w.dir, 'sessions'), `${B}.json`, codex);
   const both = doctorText(w.env, { platform: 'linux' }).split('\n');
-  assert.deepEqual(both.filter((l) => line.test(l)), ['Claude Code 2.1.354: compaction point last checked on 2.1.334.']);
+  assert.deepEqual(both.filter((l) => line.test(l)), ['Claude Code 2.1.354: compaction point last checked on 2.1.334, 2.1.358.']);
   assert.equal(both.some((l) => l.includes('0.153.0')), false);
 
   const only = world(t, { level: 'handover', record: { tool: 'codex', toolVersion: '0.153.0' } });

@@ -312,6 +312,7 @@ two kinds of cost, both counted in normal messages: cold restarts, and re-readin
 ## What has been tested
 
 - **Claude Code 2.1.334:** the numbers were checked against `/context` on Windows 11.
+- **Claude Code 2.1.358:** on 30 December 2026 `/context` gave the same window and buffer (400k and 33k) on Windows 11, in a fresh session in print mode with the model `claude-opus-5-6`. No live compaction was watched for this look.
 - **Node:** 24.22.1 and 24.23.0 (the newest Node 24 at the time) in CI run 11 (id 48004523439, 8 December 2026,
   commit 349e75f) on the windows-2025, ubuntu-24.04 and ubuntu-26.04 runners; local runs used 24.22.1.
 - **Systems:** Windows 11, a Debian 12 container, and GitHub Actions runners (windows-2025, ubuntu-24.04 and

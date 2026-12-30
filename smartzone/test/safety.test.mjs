@@ -110,7 +110,7 @@ test('a model change, an upgrade or a fast-mode switch without a new request sho
   assert.equal(ingest('statusline', { ...later, version: '2.1.340' }, { env, now }).record.cache.coldReason, 'Claude Code was upgraded');
   const r = ingest('statusline', { ...later, version: '2.1.340', fast_mode: true }, { env, now }).record;
   assert.equal(r.cache.coldReason, 'fast mode was switched');
-  assert.equal(r.reading.reason, 'compaction point last checked on 2.1.334');
+  assert.equal(r.reading.reason, 'compaction point last checked on 2.1.334, 2.1.358');
 });
 
 test('a project file cannot raise a line', (t) => {
