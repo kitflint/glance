@@ -45,6 +45,8 @@ npm install --prefix "C:/Tools/npm-12.2.2" npm@12.2.2
 & "C:/Tools/node/node.exe" "C:/Tools/npm-12.2.2/node_modules/npm/bin/npm-cli.js" ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
 ~~~
 
+If the first line stops with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, run `$env:NODE_OPTIONS = '--use-system-ca'` in the same PowerShell window and run the line again. The setting ends when you close the window. On 30 December 2026 the first line passed once on Windows 11 with this setting, on a day when it also passed without it.
+
 Linux:
 
 ~~~sh
@@ -54,7 +56,7 @@ node "$HOME/tools/npm-12.2.2/node_modules/npm/bin/npm-cli.js" ci --ignore-script
 
 The install was checked with npm 12.2.2 only. On Linux, `npm start` was also tried once with npm 11.19.1 after such an install, and the board page answered.
 
-For a clean install from the source package, run this command in the fresh directory.
+If your npm is 12.2.2 already, run this command in the fresh directory for a clean install from the source package. If you have just run the two lines above, the install is done: go on with [Open a board](#open-a-board).
 
 ~~~sh
 npm ci --ignore-scripts --no-audit --no-fund --strict-ssl=true --engine-strict=true --registry=https://registry.npmjs.org --fetch-retries=0 --fetch-timeout=30000 --update-notifier=false
